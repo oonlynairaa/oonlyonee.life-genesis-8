@@ -206,7 +206,7 @@ function MathsPractice() {
         }
         transition={{ duration: 0.35 }}
         className={`
-          mb-6 w-full max-w-sm h-16 flex items-center justify-center
+          mb-6 w-full max-w-sm h-16 flex items-center justify-center gap-0.5
           rounded-2xl border-2 font-mono font-bold text-4xl tracking-widest
           transition-colors duration-200
           ${feedback === "correct"
@@ -218,7 +218,13 @@ function MathsPractice() {
         `}
         data-testid="answer-display"
       >
-        {displayValue}
+        {input.length > 0 ? input : ""}
+        {!feedback && (
+          <span
+            className="inline-block w-[3px] h-[1.1em] bg-primary rounded-full align-middle animate-[blink_1s_step-end_infinite]"
+            aria-hidden="true"
+          />
+        )}
       </motion.div>
 
       {/* Numpad */}
