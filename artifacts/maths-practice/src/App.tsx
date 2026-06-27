@@ -31,13 +31,38 @@ const MODULES: {
   { id: "transcription", label: "Voice",    Icon: Mic,      Component: ModuleTranscription },
 ];
 
-const WPM_OPTIONS    = [80, 120, 160, 200, 250, 300, 350, 400];
-const CHUNK_OPTIONS  = [1, 2, 3];
+const WPM_OPTIONS      = [80, 120, 160, 200, 250, 300, 350, 400];
+const CHUNK_OPTIONS    = [1, 2, 3];
+const DURATION_OPTIONS = [10, 20, 30, 45, 60, 90];
 
 // ─── Settings Panel ───────────────────────────────────────────────────────────
 
+function PillToggle({ value, onChange, disabled = false }: { value: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
+  return (
+    <button
+      onClick={() => !disabled && onChange(!value)}
+      className={`
+        relative w-10 h-5 rounded-full transition-all duration-300 flex-shrink-0
+        ${value && !disabled
+          ? "bg-primary shadow-[0_0_8px_2px] shadow-primary/30"
+          : "bg-secondary border border-border"
+        }
+        ${disabled ? "opacity-30 cursor-not-allowed" : ""}
+      `}
+    >
+      <span className={`
+        absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-all duration-300
+        ${value ? "left-[calc(100%-18px)]" : "left-0.5"}
+      `} />
+    </button>
+  );
+}
+
 function SettingsPanel({ onClose }: { onClose: () => void }) {
-  const { enabled, wpm, chunkSize, setEnabled, setWpm, setChunkSize } = useRSVP();
+  const {
+    enabled, wpm, chunkSize, introEnabled, introDuration,
+    setEnabled, setWpm, setChunkSize, setIntroEnabled, setIntroDuration,
+  } = useRSVP();
 
   const glowClass = enabled
     ? "shadow-[0_0_10px_2px] shadow-primary/20 ring-1 ring-primary/25"
@@ -87,23 +112,7 @@ function SettingsPanel({ onClose }: { onClose: () => void }) {
               {enabled ? "Rapid text display on" : "Display hints hidden"}
             </span>
           </div>
-          {/* Pill toggle */}
-          <button
-            onClick={() => setEnabled(!enabled)}
-            data-testid="toggle-rsvp"
-            className={`
-              relative w-10 h-5 rounded-full transition-all duration-300 flex-shrink-0
-              ${enabled
-                ? "bg-primary shadow-[0_0_8px_2px] shadow-primary/30"
-                : "bg-secondary border border-border"
-              }
-            `}
-          >
-            <span className={`
-              absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-all duration-300
-              ${enabled ? "left-[calc(100%-18px)]" : "left-0.5"}
-            `} />
-          </button>
+          <PillToggle value={enabled} onChange={setEnabled} />
         </div>
 
         {/* ── Speed ── */}
@@ -144,6 +153,55 @@ function SettingsPanel({ onClose }: { onClose: () => void }) {
           >
             {CHUNK_OPTIONS.map((v) => (
               <option key={v} value={v}>{v} {v === 1 ? "word" : "words"}</option>
+            ))}
+          </select>
+        </div>
+
+        {/* ── Divider ── */}
+        <div className="border-t border-border/40 my-0.5" />
+
+        {/* ── Intro typewriter toggle ── */}
+        <div className={`
+          flex items-center justify-between gap-4 py-2.5 px-3 rounded-lg
+          transition-all duration-300 opacity-40 hover:opacity-80
+          ${enabled && introEnabled ? "shadow-[0_0_10px_2px] shadow-primary/20 ring-1 ring-primary/25" : ""}
+        `}>
+          <div className="flex flex-col gap-0.5">
+            <span className={`text-xs font-semibold font-mono transition-colors duration-300 ${enabled && introEnabled ? "text-foreground" : "text-muted-foreground"}`}>
+              Intro
+            </span>
+            <span className="text-[10px] text-muted-foreground/60">
+              {introEnabled ? "Typewriter before flash" : "Jump straight to flash"}
+            </span>
+          </div>
+          <PillToggle value={introEnabled} onChange={setIntroEnabled} disabled={!enabled} />
+        </div>
+
+        {/* ── Intro duration ── */}
+        <div className={`
+          flex items-center justify-between gap-4 py-2.5 px-3 rounded-lg
+          transition-all duration-300 opacity-40 hover:opacity-80
+          ${enabled && introEnabled ? "shadow-[0_0_10px_2px] shadow-primary/20 ring-1 ring-primary/25" : ""}
+        `}>
+          <div className="flex flex-col gap-0.5">
+            <span className={`text-xs font-semibold font-mono transition-colors duration-300 ${enabled && introEnabled ? "text-foreground" : "text-muted-foreground"}`}>
+              Duration
+            </span>
+            <span className="text-[10px] text-muted-foreground/60">Typewriter display time</span>
+          </div>
+          <select
+            value={introDuration}
+            onChange={(e) => setIntroDuration(Number(e.target.value))}
+            disabled={!enabled || !introEnabled}
+            className={`
+              bg-secondary border border-border rounded-md text-xs font-mono
+              text-foreground px-2 py-1 outline-none cursor-pointer
+              hover:border-primary/40 transition-colors duration-200
+              ${enabled && introEnabled ? "opacity-100" : "opacity-40 pointer-events-none"}
+            `}
+          >
+            {DURATION_OPTIONS.map((v) => (
+              <option key={v} value={v}>{v}s</option>
             ))}
           </select>
         </div>
