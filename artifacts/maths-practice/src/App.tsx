@@ -1,12 +1,13 @@
-import { useState } from "react";
+import { useState }    from "react";
+import { motion, AnimatePresence } from "framer-motion";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { Hash, BrainCircuit, Lightbulb } from "lucide-react";
+import { Hash, BrainCircuit, Lightbulb, Settings, X } from "lucide-react";
+import { RSVPProvider, useRSVP } from "@/contexts/RSVPContext";
 
 // ─── Module Registry ──────────────────────────────────────────────────────────
 // All three modules are eagerly imported for testing.
-// In production, ModuleB and ModuleC should be swapped for React.lazy() imports
-// so they are only fetched when the user selects them.
+// In production, ModuleB and ModuleC should be React.lazy() imports.
 
 import { MathsPractice } from "@/modules/Maths";
 import { ModuleB }       from "@/modules/ModuleB";
@@ -25,54 +26,219 @@ const MODULES: {
   { id: "logic",  label: "Logic",  Icon: Lightbulb,    Component: ModuleC },
 ];
 
+const WPM_OPTIONS    = [80, 120, 160, 200, 250, 300, 350, 400];
+const CHUNK_OPTIONS  = [1, 2, 3];
+
+// ─── Settings Panel ───────────────────────────────────────────────────────────
+
+function SettingsPanel({ onClose }: { onClose: () => void }) {
+  const { enabled, wpm, chunkSize, setEnabled, setWpm, setChunkSize } = useRSVP();
+
+  const glowClass = enabled
+    ? "shadow-[0_0_10px_2px] shadow-primary/20 ring-1 ring-primary/25"
+    : "";
+
+  const rowClass = `
+    flex items-center justify-between gap-4 py-2.5 px-3 rounded-lg
+    transition-all duration-300 group
+    opacity-40 hover:opacity-80
+    ${enabled ? glowClass : ""}
+  `;
+
+  const selectClass = `
+    bg-secondary border border-border rounded-md text-xs font-mono
+    text-foreground px-2 py-1 outline-none cursor-pointer
+    hover:border-primary/40 transition-colors duration-200
+    ${enabled ? "opacity-100" : "opacity-40 pointer-events-none"}
+  `;
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, x: -8, y: 4 }}
+      animate={{ opacity: 1, x: 0,  y: 0 }}
+      exit={{    opacity: 0, x: -8, y: 4 }}
+      transition={{ duration: 0.18 }}
+      className="absolute bottom-0 left-[calc(100%+8px)] w-64 bg-background border border-border rounded-2xl shadow-xl shadow-black/40 p-3 z-50"
+    >
+      {/* Header */}
+      <div className="flex items-center justify-between mb-2 px-1">
+        <span className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
+          Settings
+        </span>
+        <button onClick={onClose} className="text-muted-foreground hover:text-foreground transition-colors">
+          <X className="w-3.5 h-3.5" />
+        </button>
+      </div>
+
+      <div className="flex flex-col gap-1">
+
+        {/* ── RSVP Toggle ── */}
+        <div className={rowClass}>
+          <div className="flex flex-col gap-0.5">
+            <span className={`text-xs font-semibold font-mono transition-colors duration-300 ${enabled ? "text-foreground" : "text-muted-foreground"}`}>
+              RSVP
+            </span>
+            <span className="text-[10px] text-muted-foreground/60">
+              {enabled ? "Rapid text display on" : "Display hints hidden"}
+            </span>
+          </div>
+          {/* Pill toggle */}
+          <button
+            onClick={() => setEnabled(!enabled)}
+            data-testid="toggle-rsvp"
+            className={`
+              relative w-10 h-5 rounded-full transition-all duration-300 flex-shrink-0
+              ${enabled
+                ? "bg-primary shadow-[0_0_8px_2px] shadow-primary/30"
+                : "bg-secondary border border-border"
+              }
+            `}
+          >
+            <span className={`
+              absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-all duration-300
+              ${enabled ? "left-[calc(100%-18px)]" : "left-0.5"}
+            `} />
+          </button>
+        </div>
+
+        {/* ── Speed ── */}
+        <div className={rowClass}>
+          <div className="flex flex-col gap-0.5">
+            <span className={`text-xs font-semibold font-mono transition-colors duration-300 ${enabled ? "text-foreground" : "text-muted-foreground"}`}>
+              Speed
+            </span>
+            <span className="text-[10px] text-muted-foreground/60">Words per minute</span>
+          </div>
+          <select
+            value={wpm}
+            onChange={(e) => setWpm(Number(e.target.value))}
+            disabled={!enabled}
+            className={selectClass}
+            data-testid="select-wpm"
+          >
+            {WPM_OPTIONS.map((v) => (
+              <option key={v} value={v}>{v} wpm</option>
+            ))}
+          </select>
+        </div>
+
+        {/* ── Chunk size ── */}
+        <div className={rowClass}>
+          <div className="flex flex-col gap-0.5">
+            <span className={`text-xs font-semibold font-mono transition-colors duration-300 ${enabled ? "text-foreground" : "text-muted-foreground"}`}>
+              Display
+            </span>
+            <span className="text-[10px] text-muted-foreground/60">Words shown at once</span>
+          </div>
+          <select
+            value={chunkSize}
+            onChange={(e) => setChunkSize(Number(e.target.value))}
+            disabled={!enabled}
+            className={selectClass}
+            data-testid="select-chunk"
+          >
+            {CHUNK_OPTIONS.map((v) => (
+              <option key={v} value={v}>{v} {v === 1 ? "word" : "words"}</option>
+            ))}
+          </select>
+        </div>
+
+      </div>
+    </motion.div>
+  );
+}
+
+// ─── Sidebar ──────────────────────────────────────────────────────────────────
+
+function Sidebar({ activeId, setActiveId }: {
+  activeId: ModuleId;
+  setActiveId: (id: ModuleId) => void;
+}) {
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const { enabled } = useRSVP();
+
+  return (
+    <nav
+      className="relative w-[72px] flex-shrink-0 flex flex-col items-center pt-6 pb-4 border-r border-border bg-secondary/20"
+      aria-label="Module navigation"
+    >
+      {/* Module buttons */}
+      <div className="flex flex-col items-center gap-1 flex-1">
+        {MODULES.map(({ id, label, Icon }) => (
+          <button
+            key={id}
+            onClick={() => setActiveId(id)}
+            data-testid={`nav-${id}`}
+            title={label}
+            className={`
+              w-12 h-14 rounded-xl flex flex-col items-center justify-center gap-1
+              transition-all duration-200
+              ${activeId === id
+                ? "bg-primary text-primary-foreground shadow-md shadow-primary/30"
+                : "text-muted-foreground hover:bg-secondary hover:text-foreground"
+              }
+            `}
+          >
+            <Icon className="w-4 h-4" />
+            <span className="text-[9px] font-semibold tracking-wide leading-none">{label}</span>
+          </button>
+        ))}
+      </div>
+
+      {/* Settings button — relative container for the panel */}
+      <div className="relative">
+        <AnimatePresence>
+          {settingsOpen && <SettingsPanel onClose={() => setSettingsOpen(false)} />}
+        </AnimatePresence>
+
+        <button
+          onClick={() => setSettingsOpen((o) => !o)}
+          data-testid="btn-settings"
+          title="Settings"
+          className={`
+            w-12 h-12 rounded-xl flex flex-col items-center justify-center gap-1
+            transition-all duration-300
+            opacity-40 hover:opacity-80
+            ${settingsOpen || enabled
+              ? "text-primary shadow-[0_0_10px_2px] shadow-primary/15 ring-1 ring-primary/20 opacity-70"
+              : "text-muted-foreground"
+            }
+          `}
+        >
+          <Settings className="w-4 h-4" />
+          <span className="text-[9px] font-semibold tracking-wide leading-none">Settings</span>
+        </button>
+      </div>
+    </nav>
+  );
+}
+
 // ─── App Shell ────────────────────────────────────────────────────────────────
 
 const queryClient = new QueryClient();
 
-export default function App() {
+function AppInner() {
   const [activeId, setActiveId] = useState<ModuleId>("maths");
   const active = MODULES.find((m) => m.id === activeId)!;
 
   return (
-    <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <div className="flex h-[100dvh] bg-background overflow-hidden">
+    <div className="flex h-[100dvh] bg-background overflow-hidden">
+      <Sidebar activeId={activeId} setActiveId={setActiveId} />
+      <main className="flex-1 overflow-y-auto">
+        <active.Component />
+      </main>
+    </div>
+  );
+}
 
-          {/* ── Sidebar ── */}
-          <nav
-            className="w-[72px] flex-shrink-0 flex flex-col items-center pt-6 pb-4 gap-1 border-r border-border bg-secondary/20"
-            aria-label="Module navigation"
-          >
-            {MODULES.map(({ id, label, Icon }) => (
-              <button
-                key={id}
-                onClick={() => setActiveId(id)}
-                data-testid={`nav-${id}`}
-                title={label}
-                className={`
-                  w-12 h-14 rounded-xl flex flex-col items-center justify-center gap-1
-                  transition-all duration-200 text-center
-                  ${activeId === id
-                    ? "bg-primary text-primary-foreground shadow-md shadow-primary/30"
-                    : "text-muted-foreground hover:bg-secondary hover:text-foreground"
-                  }
-                `}
-              >
-                <Icon className="w-4 h-4" />
-                <span className="text-[9px] font-semibold tracking-wide leading-none">
-                  {label}
-                </span>
-              </button>
-            ))}
-          </nav>
-
-          {/* ── Active module ── */}
-          <main className="flex-1 overflow-y-auto">
-            <active.Component />
-          </main>
-
-        </div>
-      </TooltipProvider>
-    </QueryClientProvider>
+export default function App() {
+  return (
+    <RSVPProvider>
+      <QueryClientProvider client={queryClient}>
+        <TooltipProvider>
+          <AppInner />
+        </TooltipProvider>
+      </QueryClientProvider>
+    </RSVPProvider>
   );
 }
