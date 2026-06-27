@@ -6,6 +6,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Flame, Brain, Delete, CornerDownLeft } from "lucide-react";
+import { RSVP } from "@/components/RSVP";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -235,7 +236,7 @@ export function MathsPractice() {
           {/* Score counter — animates on each increment */}
           <motion.div
             className="flex flex-col items-center"
-            key={score}
+            key={`score-${score}`}
             initial={{ scale: 1.3, color: "hsl(var(--primary))" }}
             animate={{ scale: 1,   color: "hsl(var(--foreground))" }}
             data-testid="score"
@@ -247,7 +248,7 @@ export function MathsPractice() {
           {/* Streak counter — fire icon appears at 3+ consecutive correct */}
           <motion.div
             className="flex flex-col items-center"
-            key={streak}
+            key={`streak-${streak}`}
             initial={{ scale: 1.3 }}
             animate={{ scale: 1 }}
             data-testid="streak"
@@ -386,6 +387,15 @@ export function MathsPractice() {
             })}
           </div>
         ))}
+      </div>
+
+      {/* ── Module description — displayed via RSVP (iteration 5) ── */}
+      <div className="w-full max-w-sm mt-10 pb-4">
+        <RSVP
+          text="Mental arithmetic practice. Addition, subtraction, multiplication, and division. Pick a difficulty. Type your answer. Build your streak."
+          wpm={220}
+          className="opacity-40 hover:opacity-70 transition-opacity duration-300"
+        />
       </div>
 
     </div>
