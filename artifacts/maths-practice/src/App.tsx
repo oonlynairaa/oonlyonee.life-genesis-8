@@ -4,6 +4,8 @@ import { Flame, Brain, Delete, CornerDownLeft } from "lucide-react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
+// ─── Types ────────────────────────────────────────────────────────────────────
+
 type Difficulty = "easy" | "medium" | "hard";
 type Operation = "add" | "subtract" | "multiply" | "divide";
 
@@ -13,6 +15,9 @@ interface Question {
   answer: number;
   operation: Operation;
 }
+
+// ─── Operation Metadata ───────────────────────────────────────────────────────
+// Symbols rendered in the question display and the operation selector buttons.
 
 const OP_SYMBOL: Record<Operation, string> = {
   add: "+",
@@ -28,6 +33,10 @@ const OP_LABEL: Record<Operation, string> = {
   divide: "÷",
 };
 
+// ─── Question Generation ──────────────────────────────────────────────────────
+// Each operation scales with difficulty. Division always produces clean integer
+// answers (divisor × result = dividend) so no remainders appear.
+
 function generateQuestion(level: Difficulty, operation: Operation): Question {
   let a: number, b: number, answer: number;
 
@@ -39,7 +48,7 @@ function generateQuestion(level: Difficulty, operation: Operation): Question {
   } else if (operation === "subtract") {
     const max = level === "easy" ? 20 : level === "medium" ? 100 : 500;
     a = Math.floor(Math.random() * max);
-    b = Math.floor(Math.random() * (a + 1)); // b <= a so answer >= 0
+    b = Math.floor(Math.random() * (a + 1)); // b ≤ a so answer ≥ 0
     answer = a - b;
   } else if (operation === "multiply") {
     const max = level === "easy" ? 10 : level === "medium" ? 12 : 20;
@@ -47,19 +56,21 @@ function generateQuestion(level: Difficulty, operation: Operation): Question {
     b = Math.floor(Math.random() * max) + 1;
     answer = a * b;
   } else {
-    // divide: generate clean integer divisions
     const maxDivisor = level === "easy" ? 10 : level === "medium" ? 12 : 20;
-    const maxResult = level === "easy" ? 10 : level === "medium" ? 12 : 20;
-    b = Math.floor(Math.random() * (maxDivisor - 1)) + 2; // divisor 2..max
-    answer = Math.floor(Math.random() * maxResult) + 1;   // result 1..max
-    a = b * answer;
+    const maxResult  = level === "easy" ? 10 : level === "medium" ? 12 : 20;
+    b      = Math.floor(Math.random() * (maxDivisor - 1)) + 2; // divisor 2..max
+    answer = Math.floor(Math.random() * maxResult) + 1;        // result  1..max
+    a      = b * answer;
   }
 
   return { a, b, answer, operation };
 }
 
+// ─── Constants ────────────────────────────────────────────────────────────────
+
 const queryClient = new QueryClient();
 
+// Numpad layout (iteration 2: replaced multiple-choice buttons with a numpad)
 const NUMPAD_KEYS = [
   ["7", "8", "9"],
   ["4", "5", "6"],
@@ -67,29 +78,42 @@ const NUMPAD_KEYS = [
   ["⌫", "0", "↵"],
 ];
 
+// Operation order shown in the selector (iteration 3: added all four operations)
 const OPERATIONS: Operation[] = ["add", "subtract", "multiply", "divide"];
 
+// ─── Main Component ───────────────────────────────────────────────────────────
+
 function MathsPractice() {
-  const [score, setScore] = useState(0);
-  const [streak, setStreak] = useState(0);
+
+  // ── State ──────────────────────────────────────────────────────────────────
+  // score  — cumulative correct answers this session
+  // streak — consecutive correct answers; resets on wrong answer
+  // (iteration 1: score + streak tracking with animated counters)
+
+  const [score,      setScore]      = useState(0);
+  const [streak,     setStreak]     = useState(0);
   const [difficulty, setDifficulty] = useState<Difficulty>("easy");
-  const [operation, setOperation] = useState<Operation>("add");
-  const [question, setQuestion] = useState<Question | null>(null);
-  const [input, setInput] = useState("");
+  const [operation,  setOperation]  = useState<Operation>("add");
+  const [question,   setQuestion]   = useState<Question | null>(null);
+  const [input,      setInput]      = useState("");
+
+  // feedback — drives the green/red flash and shake animation after each answer
+  // (iteration 1: correct/wrong visual feedback before advancing)
   const [feedback, setFeedback] = useState<"correct" | "wrong" | null>(null);
+
+  // ── Initialisation ─────────────────────────────────────────────────────────
 
   useEffect(() => {
     setQuestion(generateQuestion("easy", "add"));
   }, []);
 
-  const nextQuestion = useCallback(
-    (diff: Difficulty, op: Operation) => {
-      setQuestion(generateQuestion(diff, op));
-      setInput("");
-      setFeedback(null);
-    },
-    []
-  );
+  // ── Core Game Logic ────────────────────────────────────────────────────────
+
+  const nextQuestion = useCallback((diff: Difficulty, op: Operation) => {
+    setQuestion(generateQuestion(diff, op));
+    setInput("");
+    setFeedback(null);
+  }, []);
 
   const submit = useCallback(
     (currentInput: string) => {
@@ -105,12 +129,15 @@ function MathsPractice() {
         setStreak(0);
       }
 
-      setTimeout(() => {
-        nextQuestion(difficulty, operation);
-      }, 600);
+      // Hold the feedback flash for 600 ms then advance
+      setTimeout(() => nextQuestion(difficulty, operation), 600);
     },
     [question, feedback, difficulty, operation, nextQuestion]
   );
+
+  // ── Numpad Input Handler ───────────────────────────────────────────────────
+  // Shared by both the on-screen numpad and the physical keyboard bridge below.
+  // (iteration 2: numpad replacing multiple-choice options)
 
   const handleKey = useCallback(
     (key: string) => {
@@ -126,26 +153,29 @@ function MathsPractice() {
     [feedback, input, submit]
   );
 
-  // Physical keyboard support via a hidden auto-focused input so it works
-  // immediately without clicking the page first (including inside iframes).
+  // ── Physical Keyboard Bridge ───────────────────────────────────────────────
+  // A hidden <input> with autoFocus captures keyboard events immediately on
+  // page load, including inside iframes, without requiring a prior mouse click.
+  // (iteration 4: reliable keyboard input without needing to click the page first)
+
   const handleInputChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
-      // Let the onChange fire so we can diff what changed, but keep the
-      // real state in `input` — immediately reset the native input value.
-      e.preventDefault();
+      e.preventDefault(); // keep native value empty; our state owns the display
     },
     []
   );
 
   const handleInputKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLInputElement>) => {
-      e.preventDefault(); // stop native caret/value changes
-      if (e.key === "Backspace") handleKey("⌫");
-      else if (e.key === "Enter") handleKey("↵");
-      else if (/^[0-9]$/.test(e.key)) handleKey(e.key);
+      e.preventDefault(); // prevent native caret movement / value changes
+      if (e.key === "Backspace")        handleKey("⌫");
+      else if (e.key === "Enter")       handleKey("↵");
+      else if (/^[0-9]$/.test(e.key))  handleKey(e.key);
     },
     [handleKey]
   );
+
+  // ── Selector Handlers ──────────────────────────────────────────────────────
 
   const handleDifficultyChange = (level: Difficulty) => {
     if (level === difficulty) return;
@@ -154,12 +184,15 @@ function MathsPractice() {
     nextQuestion(level, operation);
   };
 
+  // (iteration 3: operation switching — resets streak, generates new question)
   const handleOperationChange = (op: Operation) => {
     if (op === operation) return;
     setOperation(op);
     setStreak(0);
     nextQuestion(difficulty, op);
   };
+
+  // ── Loading Guard ──────────────────────────────────────────────────────────
 
   if (!question) {
     return (
@@ -172,9 +205,12 @@ function MathsPractice() {
   const displayColor =
     input.length > 0 ? "text-foreground" : "text-muted-foreground/30";
 
+  // ── Render ─────────────────────────────────────────────────────────────────
+
   return (
     <div className="min-h-[100dvh] w-full bg-background flex flex-col items-center py-8 px-4 selection:bg-primary/30">
-      {/* Hidden input that stays focused so keyboard works immediately */}
+
+      {/* Keyboard bridge — hidden, always focused (iteration 4) */}
       <input
         autoFocus
         value=""
@@ -185,7 +221,7 @@ function MathsPractice() {
         readOnly={false}
       />
 
-      {/* Header */}
+      {/* ── Header: branding + live score / streak counters (iteration 1) ── */}
       <div className="w-full max-w-sm flex justify-between items-start mb-8">
         <div className="flex flex-col gap-1">
           <h1 className="text-xl font-bold tracking-tight flex items-center gap-2 text-foreground/90">
@@ -195,17 +231,19 @@ function MathsPractice() {
         </div>
 
         <div className="flex gap-6 items-center">
+          {/* Score counter — animates on each increment */}
           <motion.div
             className="flex flex-col items-center"
             key={score}
             initial={{ scale: 1.3, color: "hsl(var(--primary))" }}
-            animate={{ scale: 1, color: "hsl(var(--foreground))" }}
+            animate={{ scale: 1,   color: "hsl(var(--foreground))" }}
             data-testid="score"
           >
             <span className="text-xs text-muted-foreground font-medium uppercase tracking-wider">Score</span>
             <span className="text-2xl font-bold font-mono">{score}</span>
           </motion.div>
 
+          {/* Streak counter — fire icon appears at 3+ consecutive correct */}
           <motion.div
             className="flex flex-col items-center"
             key={streak}
@@ -223,7 +261,7 @@ function MathsPractice() {
         </div>
       </div>
 
-      {/* Operation selector */}
+      {/* ── Operation selector: + − × ÷ (iteration 3) ── */}
       <div className="flex gap-2 mb-3 p-1 bg-secondary rounded-xl shadow-inner">
         {OPERATIONS.map((op) => (
           <button
@@ -241,7 +279,7 @@ function MathsPractice() {
         ))}
       </div>
 
-      {/* Difficulty selector */}
+      {/* ── Difficulty selector: easy / medium / hard (iteration 1) ── */}
       <div className="flex gap-2 mb-8 p-1 bg-secondary rounded-xl shadow-inner">
         {(["easy", "medium", "hard"] as Difficulty[]).map((level) => (
           <button
@@ -259,13 +297,13 @@ function MathsPractice() {
         ))}
       </div>
 
-      {/* Question */}
+      {/* ── Question display — slides in/out on each new question (iteration 1) ── */}
       <AnimatePresence mode="wait">
         <motion.div
           key={`${question.a}-${question.operation}-${question.b}`}
           initial={{ opacity: 0, y: -16 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y:   0 }}
+          exit={{    opacity: 0, y:  16 }}
           transition={{ duration: 0.18 }}
           className="mb-6 text-center"
         >
@@ -277,12 +315,12 @@ function MathsPractice() {
         </motion.div>
       </AnimatePresence>
 
-      {/* Answer display */}
+      {/* ── Answer display box ─────────────────────────────────────────────────
+           • Shows typed digits and a blinking cursor (iteration 3)
+           • Shakes on wrong answer; flashes green/red (iteration 1)          ── */}
       <motion.div
         key={feedback ?? "input"}
-        animate={
-          feedback === "wrong" ? { x: [0, -8, 8, -6, 6, 0] } : { x: 0 }
-        }
+        animate={feedback === "wrong" ? { x: [0, -8, 8, -6, 6, 0] } : { x: 0 }}
         transition={{ duration: 0.35 }}
         className={`
           mb-6 w-full max-w-sm h-16 flex items-center justify-center gap-0.5
@@ -298,6 +336,7 @@ function MathsPractice() {
         data-testid="answer-display"
       >
         {input}
+        {/* Blinking cursor signals the box is ready for keyboard input (iteration 3) */}
         {!feedback && (
           <span
             className="inline-block w-[3px] h-[1.1em] bg-primary rounded-full align-middle animate-[blink_1s_step-end_infinite]"
@@ -306,7 +345,10 @@ function MathsPractice() {
         )}
       </motion.div>
 
-      {/* Numpad */}
+      {/* ── Numpad ─────────────────────────────────────────────────────────────
+           Replaced multiple-choice answer buttons (iteration 2).
+           Hover scale removed so clicks register even mid-mouse-movement
+           (iteration 4); only whileTap gives tactile press feedback.         ── */}
       <div className="w-full max-w-sm grid grid-rows-4 gap-3">
         {NUMPAD_KEYS.map((row, rowIndex) => (
           <div key={rowIndex} className="grid grid-cols-3 gap-3">
@@ -335,13 +377,9 @@ function MathsPractice() {
                     }
                   `}
                 >
-                  {isDelete ? (
-                    <Delete className="w-5 h-5" />
-                  ) : isSubmit ? (
-                    <CornerDownLeft className="w-5 h-5" />
-                  ) : (
-                    key
-                  )}
+                  {isDelete  ? <Delete        className="w-5 h-5" /> :
+                   isSubmit  ? <CornerDownLeft className="w-5 h-5" /> :
+                   key}
                 </motion.button>
               );
             })}
@@ -352,6 +390,8 @@ function MathsPractice() {
     </div>
   );
 }
+
+// ─── App Shell ────────────────────────────────────────────────────────────────
 
 function App() {
   return (
