@@ -5,22 +5,57 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
 type Difficulty = "easy" | "medium" | "hard";
+type Operation = "add" | "subtract" | "multiply" | "divide";
 
 interface Question {
   a: number;
   b: number;
   answer: number;
+  operation: Operation;
 }
 
-function generateQuestion(level: Difficulty): Question {
-  let max = 20;
-  if (level === "medium") max = 100;
-  if (level === "hard") max = 500;
+const OP_SYMBOL: Record<Operation, string> = {
+  add: "+",
+  subtract: "−",
+  multiply: "×",
+  divide: "÷",
+};
 
-  const a = Math.floor(Math.random() * max);
-  const b = Math.floor(Math.random() * max);
+const OP_LABEL: Record<Operation, string> = {
+  add: "+",
+  subtract: "−",
+  multiply: "×",
+  divide: "÷",
+};
 
-  return { a, b, answer: a + b };
+function generateQuestion(level: Difficulty, operation: Operation): Question {
+  let a: number, b: number, answer: number;
+
+  if (operation === "add") {
+    const max = level === "easy" ? 20 : level === "medium" ? 100 : 500;
+    a = Math.floor(Math.random() * max);
+    b = Math.floor(Math.random() * max);
+    answer = a + b;
+  } else if (operation === "subtract") {
+    const max = level === "easy" ? 20 : level === "medium" ? 100 : 500;
+    a = Math.floor(Math.random() * max);
+    b = Math.floor(Math.random() * (a + 1)); // b <= a so answer >= 0
+    answer = a - b;
+  } else if (operation === "multiply") {
+    const max = level === "easy" ? 10 : level === "medium" ? 12 : 20;
+    a = Math.floor(Math.random() * max) + 1;
+    b = Math.floor(Math.random() * max) + 1;
+    answer = a * b;
+  } else {
+    // divide: generate clean integer divisions
+    const maxDivisor = level === "easy" ? 10 : level === "medium" ? 12 : 20;
+    const maxResult = level === "easy" ? 10 : level === "medium" ? 12 : 20;
+    b = Math.floor(Math.random() * (maxDivisor - 1)) + 2; // divisor 2..max
+    answer = Math.floor(Math.random() * maxResult) + 1;   // result 1..max
+    a = b * answer;
+  }
+
+  return { a, b, answer, operation };
 }
 
 const queryClient = new QueryClient();
@@ -32,24 +67,35 @@ const NUMPAD_KEYS = [
   ["⌫", "0", "↵"],
 ];
 
+const OPERATIONS: Operation[] = ["add", "subtract", "multiply", "divide"];
+
 function MathsPractice() {
   const [score, setScore] = useState(0);
   const [streak, setStreak] = useState(0);
   const [difficulty, setDifficulty] = useState<Difficulty>("easy");
+  const [operation, setOperation] = useState<Operation>("add");
   const [question, setQuestion] = useState<Question | null>(null);
   const [input, setInput] = useState("");
   const [feedback, setFeedback] = useState<"correct" | "wrong" | null>(null);
 
   useEffect(() => {
-    setQuestion(generateQuestion("easy"));
+    setQuestion(generateQuestion("easy", "add"));
   }, []);
+
+  const nextQuestion = useCallback(
+    (diff: Difficulty, op: Operation) => {
+      setQuestion(generateQuestion(diff, op));
+      setInput("");
+      setFeedback(null);
+    },
+    []
+  );
 
   const submit = useCallback(
     (currentInput: string) => {
       if (!question || feedback || currentInput === "") return;
 
       const isCorrect = parseInt(currentInput, 10) === question.answer;
-
       setFeedback(isCorrect ? "correct" : "wrong");
 
       if (isCorrect) {
@@ -60,12 +106,10 @@ function MathsPractice() {
       }
 
       setTimeout(() => {
-        setQuestion(generateQuestion(difficulty));
-        setInput("");
-        setFeedback(null);
+        nextQuestion(difficulty, operation);
       }, 600);
     },
-    [question, feedback, difficulty]
+    [question, feedback, difficulty, operation, nextQuestion]
   );
 
   const handleKey = useCallback(
@@ -82,7 +126,6 @@ function MathsPractice() {
     [feedback, input, submit]
   );
 
-  // Physical keyboard support
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Backspace") handleKey("⌫");
@@ -97,9 +140,14 @@ function MathsPractice() {
     if (level === difficulty) return;
     setDifficulty(level);
     setStreak(0);
-    setInput("");
-    setFeedback(null);
-    setQuestion(generateQuestion(level));
+    nextQuestion(level, operation);
+  };
+
+  const handleOperationChange = (op: Operation) => {
+    if (op === operation) return;
+    setOperation(op);
+    setStreak(0);
+    nextQuestion(difficulty, op);
   };
 
   if (!question) {
@@ -111,21 +159,13 @@ function MathsPractice() {
   }
 
   const displayColor =
-    feedback === "correct"
-      ? "text-emerald-400"
-      : feedback === "wrong"
-      ? "text-destructive"
-      : input.length > 0
-      ? "text-foreground"
-      : "text-muted-foreground/30";
-
-  const displayValue = input.length > 0 ? input : "?";
+    input.length > 0 ? "text-foreground" : "text-muted-foreground/30";
 
   return (
-    <div className="min-h-[100dvh] w-full bg-background flex flex-col items-center py-10 px-4 selection:bg-primary/30">
+    <div className="min-h-[100dvh] w-full bg-background flex flex-col items-center py-8 px-4 selection:bg-primary/30">
 
       {/* Header */}
-      <div className="w-full max-w-sm flex justify-between items-start mb-10">
+      <div className="w-full max-w-sm flex justify-between items-start mb-8">
         <div className="flex flex-col gap-1">
           <h1 className="text-xl font-bold tracking-tight flex items-center gap-2 text-foreground/90">
             <Brain className="w-6 h-6 text-primary" /> Maths Practice
@@ -162,14 +202,32 @@ function MathsPractice() {
         </div>
       </div>
 
-      {/* Difficulty */}
-      <div className="flex gap-2 mb-10 p-1 bg-secondary rounded-xl shadow-inner">
+      {/* Operation selector */}
+      <div className="flex gap-2 mb-3 p-1 bg-secondary rounded-xl shadow-inner">
+        {OPERATIONS.map((op) => (
+          <button
+            key={op}
+            data-testid={`btn-operation-${op}`}
+            onClick={() => handleOperationChange(op)}
+            className={`w-12 h-10 rounded-lg text-lg font-bold font-mono transition-all duration-200 ${
+              operation === op
+                ? "bg-primary text-primary-foreground shadow-md shadow-primary/25"
+                : "text-muted-foreground hover:text-foreground hover:bg-white/5"
+            }`}
+          >
+            {OP_LABEL[op]}
+          </button>
+        ))}
+      </div>
+
+      {/* Difficulty selector */}
+      <div className="flex gap-2 mb-8 p-1 bg-secondary rounded-xl shadow-inner">
         {(["easy", "medium", "hard"] as Difficulty[]).map((level) => (
           <button
             key={level}
             data-testid={`btn-difficulty-${level}`}
             onClick={() => handleDifficultyChange(level)}
-            className={`px-6 py-2.5 rounded-lg text-sm font-semibold tracking-wide capitalize transition-all duration-200 ${
+            className={`px-5 py-2 rounded-lg text-sm font-semibold tracking-wide capitalize transition-all duration-200 ${
               difficulty === level
                 ? "bg-primary text-primary-foreground shadow-md shadow-primary/25"
                 : "text-muted-foreground hover:text-foreground hover:bg-white/5"
@@ -183,7 +241,7 @@ function MathsPractice() {
       {/* Question */}
       <AnimatePresence mode="wait">
         <motion.div
-          key={`${question.a}-${question.b}`}
+          key={`${question.a}-${question.operation}-${question.b}`}
           initial={{ opacity: 0, y: -16 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: 16 }}
@@ -191,7 +249,9 @@ function MathsPractice() {
           className="mb-6 text-center"
         >
           <h2 className="text-6xl md:text-8xl font-bold font-mono tracking-tighter text-foreground drop-shadow-md">
-            {question.a} <span className="text-primary">+</span> {question.b}
+            {question.a}{" "}
+            <span className="text-primary">{OP_SYMBOL[question.operation]}</span>{" "}
+            {question.b}
           </h2>
         </motion.div>
       </AnimatePresence>
@@ -200,9 +260,7 @@ function MathsPractice() {
       <motion.div
         key={feedback ?? "input"}
         animate={
-          feedback === "wrong"
-            ? { x: [0, -8, 8, -6, 6, 0] }
-            : { x: 0 }
+          feedback === "wrong" ? { x: [0, -8, 8, -6, 6, 0] } : { x: 0 }
         }
         transition={{ duration: 0.35 }}
         className={`
@@ -218,7 +276,7 @@ function MathsPractice() {
         `}
         data-testid="answer-display"
       >
-        {input.length > 0 ? input : ""}
+        {input}
         {!feedback && (
           <span
             className="inline-block w-[3px] h-[1.1em] bg-primary rounded-full align-middle animate-[blink_1s_step-end_infinite]"
