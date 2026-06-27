@@ -2,18 +2,17 @@ import { useState }    from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { Hash, BrainCircuit, Lightbulb, Settings, X } from "lucide-react";
+import { Hash, BrainCircuit, Lightbulb, Newspaper, Globe, Settings, X } from "lucide-react";
 import { RSVPProvider, useRSVP } from "@/contexts/RSVPContext";
 
 // ─── Module Registry ──────────────────────────────────────────────────────────
-// All three modules are eagerly imported for testing.
-// In production, ModuleB and ModuleC should be React.lazy() imports.
-
 import { MathsPractice } from "@/modules/Maths";
 import { ModuleB }       from "@/modules/ModuleB";
 import { ModuleC }       from "@/modules/ModuleC";
+import { ModuleNews }    from "@/modules/ModuleNews";
+import { ModuleGeo }     from "@/modules/ModuleGeo";
 
-type ModuleId = "maths" | "memory" | "logic";
+type ModuleId = "maths" | "memory" | "logic" | "news" | "geography";
 
 const MODULES: {
   id: ModuleId;
@@ -21,9 +20,11 @@ const MODULES: {
   Icon: React.ComponentType<{ className?: string }>;
   Component: React.ComponentType;
 }[] = [
-  { id: "maths",  label: "Maths",  Icon: Hash,        Component: MathsPractice },
-  { id: "memory", label: "Memory", Icon: BrainCircuit, Component: ModuleB },
-  { id: "logic",  label: "Logic",  Icon: Lightbulb,    Component: ModuleC },
+  { id: "maths",     label: "Maths",     Icon: Hash,        Component: MathsPractice },
+  { id: "memory",    label: "Memory",    Icon: BrainCircuit, Component: ModuleB },
+  { id: "logic",     label: "Logic",     Icon: Lightbulb,   Component: ModuleC },
+  { id: "news",      label: "News",      Icon: Newspaper,   Component: ModuleNews },
+  { id: "geography", label: "Geography", Icon: Globe,        Component: ModuleGeo },
 ];
 
 const WPM_OPTIONS    = [80, 120, 160, 200, 250, 300, 350, 400];
