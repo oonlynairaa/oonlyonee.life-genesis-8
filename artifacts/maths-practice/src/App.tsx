@@ -126,15 +126,26 @@ function MathsPractice() {
     [feedback, input, submit]
   );
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
+  // Physical keyboard support via a hidden auto-focused input so it works
+  // immediately without clicking the page first (including inside iframes).
+  const handleInputChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      // Let the onChange fire so we can diff what changed, but keep the
+      // real state in `input` — immediately reset the native input value.
+      e.preventDefault();
+    },
+    []
+  );
+
+  const handleInputKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLInputElement>) => {
+      e.preventDefault(); // stop native caret/value changes
       if (e.key === "Backspace") handleKey("⌫");
       else if (e.key === "Enter") handleKey("↵");
       else if (/^[0-9]$/.test(e.key)) handleKey(e.key);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleKey]);
+    },
+    [handleKey]
+  );
 
   const handleDifficultyChange = (level: Difficulty) => {
     if (level === difficulty) return;
@@ -163,6 +174,16 @@ function MathsPractice() {
 
   return (
     <div className="min-h-[100dvh] w-full bg-background flex flex-col items-center py-8 px-4 selection:bg-primary/30">
+      {/* Hidden input that stays focused so keyboard works immediately */}
+      <input
+        autoFocus
+        value=""
+        onChange={handleInputChange}
+        onKeyDown={handleInputKeyDown}
+        aria-hidden="true"
+        className="sr-only"
+        readOnly={false}
+      />
 
       {/* Header */}
       <div className="w-full max-w-sm flex justify-between items-start mb-8">
@@ -298,8 +319,7 @@ function MathsPractice() {
                   data-testid={`numpad-${key === "⌫" ? "backspace" : key === "↵" ? "enter" : key}`}
                   onClick={() => handleKey(key)}
                   disabled={!!feedback}
-                  whileHover={!feedback ? { scale: 1.04 } : {}}
-                  whileTap={!feedback ? { scale: 0.93 } : {}}
+                  whileTap={!feedback ? { scale: 0.92 } : {}}
                   transition={{ duration: 0.1 }}
                   className={`
                     h-16 rounded-2xl text-xl font-bold font-mono
