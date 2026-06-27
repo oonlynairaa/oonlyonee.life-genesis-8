@@ -2,7 +2,7 @@ import { useState }    from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { Hash, BrainCircuit, Lightbulb, Newspaper, Globe, Settings, X } from "lucide-react";
+import { Hash, BrainCircuit, Lightbulb, ScrollText, Compass, Settings, X } from "lucide-react";
 import { RSVPProvider, useRSVP } from "@/contexts/RSVPContext";
 
 // ─── Module Registry ──────────────────────────────────────────────────────────
@@ -23,8 +23,8 @@ const MODULES: {
   { id: "maths",     label: "Maths",     Icon: Hash,        Component: MathsPractice },
   { id: "memory",    label: "Memory",    Icon: BrainCircuit, Component: ModuleB },
   { id: "logic",     label: "Logic",     Icon: Lightbulb,   Component: ModuleC },
-  { id: "news",      label: "News",      Icon: Newspaper,   Component: ModuleNews },
-  { id: "geography", label: "Geography", Icon: Globe,        Component: ModuleGeo },
+  { id: "news",      label: "Patch",      Icon: ScrollText,  Component: ModuleNews },
+  { id: "geography", label: "Navigate",  Icon: Compass,     Component: ModuleGeo },
 ];
 
 const WPM_OPTIONS    = [80, 120, 160, 200, 250, 300, 350, 400];
