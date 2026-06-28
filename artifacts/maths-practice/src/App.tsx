@@ -2,8 +2,9 @@ import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { Hash, BrainCircuit, Lightbulb, ScrollText, Compass, Landmark, Mic, Dumbbell, BarChart2, Settings, X } from "lucide-react";
+import { Hash, BrainCircuit, Lightbulb, ScrollText, Compass, Landmark, Mic, Dumbbell, BarChart2, Wallet, Clock, Settings, X } from "lucide-react";
 import { RSVPProvider, useRSVP } from "@/contexts/RSVPContext";
+import { logActivity } from "@/lib/activityLog";
 
 // ─── Module Registry ──────────────────────────────────────────────────────────
 import { MathsPractice } from "@/modules/Maths";
@@ -16,10 +17,15 @@ import { ModuleTranscription }  from "@/modules/ModuleTranscription";
 import { ModuleSkills }         from "@/modules/ModuleSkills";
 import { ModuleSpider, SpiderIcon } from "@/modules/ModuleSpider";
 import { ModuleExercise }      from "@/modules/ModuleExercise";
+import { ModuleFinance }       from "@/modules/ModuleFinance";
+import { ModuleHistory }       from "@/modules/ModuleHistory";
 
 const SKILLS_STORAGE_KEY = "petra-module-last-practiced";
 
-type ModuleId = "spider" | "maths" | "memory" | "logic" | "news" | "geography" | "politics" | "transcription" | "exercise" | "skills";
+type ModuleId =
+  | "spider" | "maths" | "memory" | "logic" | "news"
+  | "geography" | "politics" | "transcription" | "exercise"
+  | "finance" | "history" | "skills";
 
 const MODULES: {
   id: ModuleId;
@@ -36,6 +42,8 @@ const MODULES: {
   { id: "politics",      label: "Politics",   Icon: Landmark,     Component: ModulePolitics },
   { id: "transcription", label: "Voice",      Icon: Mic,          Component: ModuleTranscription },
   { id: "exercise",      label: "Exercise",   Icon: Dumbbell,     Component: ModuleExercise },
+  { id: "finance",       label: "Finance",    Icon: Wallet,       Component: ModuleFinance },
+  { id: "history",       label: "History",    Icon: Clock,        Component: ModuleHistory },
   { id: "skills",        label: "Skills",     Icon: BarChart2,    Component: ModuleSkills },
 ];
 
@@ -300,12 +308,16 @@ function AppInner() {
   }, []);
 
   const handleSetActiveId = (id: ModuleId) => {
-    // Record this visit (skills page itself is not a tracked skill)
-    if (id !== "skills") {
+    const noTrack = new Set<ModuleId>(["skills", "history", "spider"]);
+    // Update last-practiced timestamp for skill-tracking modules
+    if (!noTrack.has(id)) {
       const stored = JSON.parse(localStorage.getItem(SKILLS_STORAGE_KEY) ?? "{}") as Record<string, number>;
       stored[id] = Date.now();
       localStorage.setItem(SKILLS_STORAGE_KEY, JSON.stringify(stored));
     }
+    // Append to unified activity log
+    const label = MODULES.find((m) => m.id === id)?.label ?? id;
+    logActivity({ type: "visit", moduleId: id, label: `Opened ${label}` });
     setActiveId(id);
   };
 
