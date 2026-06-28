@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { Hash, BrainCircuit, Lightbulb, ScrollText, Compass, Landmark, Mic, BarChart2, Settings, X } from "lucide-react";
+import { Hash, BrainCircuit, Lightbulb, ScrollText, Compass, Landmark, Mic, Dumbbell, BarChart2, Settings, X } from "lucide-react";
 import { RSVPProvider, useRSVP } from "@/contexts/RSVPContext";
 
 // ─── Module Registry ──────────────────────────────────────────────────────────
@@ -14,10 +14,12 @@ import { ModuleGeo }      from "@/modules/ModuleGeo";
 import { ModulePolitics }       from "@/modules/ModulePolitics";
 import { ModuleTranscription }  from "@/modules/ModuleTranscription";
 import { ModuleSkills }         from "@/modules/ModuleSkills";
+import { ModuleSpider, SpiderIcon } from "@/modules/ModuleSpider";
+import { ModuleExercise }      from "@/modules/ModuleExercise";
 
 const SKILLS_STORAGE_KEY = "petra-module-last-practiced";
 
-type ModuleId = "maths" | "memory" | "logic" | "news" | "geography" | "politics" | "transcription" | "skills";
+type ModuleId = "spider" | "maths" | "memory" | "logic" | "news" | "geography" | "politics" | "transcription" | "exercise" | "skills";
 
 const MODULES: {
   id: ModuleId;
@@ -25,14 +27,16 @@ const MODULES: {
   Icon: React.ComponentType<{ className?: string }>;
   Component: React.ComponentType;
 }[] = [
-  { id: "maths",     label: "Maths",     Icon: Hash,        Component: MathsPractice },
-  { id: "memory",    label: "Memory",    Icon: BrainCircuit, Component: ModuleB },
-  { id: "logic",     label: "Logic",     Icon: Lightbulb,   Component: ModuleC },
-  { id: "news",      label: "Patch",     Icon: ScrollText,  Component: ModuleNews },
-  { id: "geography", label: "Navigate", Icon: Compass,     Component: ModuleGeo },
-  { id: "politics",       label: "Politics", Icon: Landmark,  Component: ModulePolitics },
-  { id: "transcription", label: "Voice",    Icon: Mic,       Component: ModuleTranscription },
-  { id: "skills",        label: "Skills",   Icon: BarChart2, Component: ModuleSkills },
+  { id: "spider",        label: "Brain Map",  Icon: SpiderIcon,   Component: ModuleSpider },
+  { id: "maths",         label: "Maths",      Icon: Hash,         Component: MathsPractice },
+  { id: "memory",        label: "Memory",     Icon: BrainCircuit, Component: ModuleB },
+  { id: "logic",         label: "Logic",      Icon: Lightbulb,    Component: ModuleC },
+  { id: "news",          label: "Patch",      Icon: ScrollText,   Component: ModuleNews },
+  { id: "geography",     label: "Navigate",   Icon: Compass,      Component: ModuleGeo },
+  { id: "politics",      label: "Politics",   Icon: Landmark,     Component: ModulePolitics },
+  { id: "transcription", label: "Voice",      Icon: Mic,          Component: ModuleTranscription },
+  { id: "exercise",      label: "Exercise",   Icon: Dumbbell,     Component: ModuleExercise },
+  { id: "skills",        label: "Skills",     Icon: BarChart2,    Component: ModuleSkills },
 ];
 
 const WPM_OPTIONS      = [80, 120, 160, 200, 250, 300, 350, 400];
