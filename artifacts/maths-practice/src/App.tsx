@@ -5,7 +5,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import {
   Hash, BrainCircuit, Lightbulb, ScrollText, Compass,
   Landmark, Mic, Dumbbell, BarChart2, Wallet, Clock,
-  Pencil, Settings, X,
+  Pencil, Globe, Settings, X,
 } from "lucide-react";
 import { RSVPProvider, useRSVP } from "@/contexts/RSVPContext";
 import { logActivity } from "@/lib/activityLog";
@@ -23,6 +23,7 @@ import { ModuleSpider, SpiderIcon } from "@/modules/ModuleSpider";
 import { ModuleExercise }         from "@/modules/ModuleExercise";
 import { ModuleFinance }          from "@/modules/ModuleFinance";
 import { ModuleHistory }          from "@/modules/ModuleHistory";
+import { ModuleWorldHistory }     from "@/modules/ModuleWorldHistory";
 import { ModuleDrawing }          from "@/modules/ModuleDrawing";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -32,7 +33,7 @@ const SKILLS_STORAGE_KEY = "petra-module-last-practiced";
 type ModuleId =
   | "spider" | "maths" | "memory" | "logic" | "news"
   | "geography" | "politics" | "transcription" | "exercise"
-  | "finance" | "history" | "drawing" | "skills";
+  | "finance" | "history" | "worldhistory" | "drawing" | "skills";
 
 export type NavPosition = "bottom" | "top" | "left" | "right";
 export type ModuleOrder = "default" | "recent";
@@ -53,8 +54,9 @@ const MODULES: {
   { id: "transcription", label: "Voice",      Icon: Mic,          Component: ModuleTranscription },
   { id: "exercise",      label: "Exercise",   Icon: Dumbbell,     Component: ModuleExercise },
   { id: "finance",       label: "Finance",    Icon: Wallet,       Component: ModuleFinance },
-  { id: "history",       label: "History",    Icon: Clock,        Component: ModuleHistory },
-  { id: "drawing",       label: "Drawing",    Icon: Pencil,       Component: ModuleDrawing },
+  { id: "history",       label: "Activity Log", Icon: Clock,        Component: ModuleHistory },
+  { id: "worldhistory",  label: "History",      Icon: Globe,        Component: ModuleWorldHistory },
+  { id: "drawing",       label: "Drawing",      Icon: Pencil,       Component: ModuleDrawing },
   { id: "skills",        label: "Skills",     Icon: BarChart2,    Component: ModuleSkills },
 ];
 
