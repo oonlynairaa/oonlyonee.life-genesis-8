@@ -111,13 +111,13 @@ function SlidesView() {
             className="flex flex-col items-center gap-1"
           >
             <div
-              className={`w-[52px] h-[33px] bg-white rounded-sm border-2 overflow-hidden flex flex-col ${
+              className={`w-[52px] h-[33px] bg-background rounded-sm border-2 overflow-hidden flex flex-col ${
                 i === activeIdx ? "border-primary/70" : "border-border/30"
               }`}
             >
               {slide.title && (
                 <div className="flex-1 flex items-center justify-center px-0.5">
-                  <span className="text-[4px] text-gray-700 truncate w-full text-center leading-tight">
+                  <span className="text-[4px] text-muted-foreground/70 truncate w-full text-center leading-tight">
                     {slide.title}
                   </span>
                 </div>
@@ -135,15 +135,15 @@ function SlidesView() {
       </div>
 
       {/* Main slide canvas */}
-      <div className="flex-1 flex items-center justify-center bg-[#f1f1f1] overflow-auto p-10">
-        <div className="w-full max-w-3xl aspect-[16/9] bg-white shadow-md rounded flex flex-col border border-gray-200">
+      <div className="flex-1 flex items-center justify-center overflow-auto p-10">
+        <div className="w-full max-w-3xl aspect-[16/9] bg-background shadow-md shadow-black/20 rounded flex flex-col border border-border/40">
           {/* Title zone */}
-          <div className="flex-[2] flex items-center justify-center px-14 border-b border-gray-100">
+          <div className="flex-[2] flex items-center justify-center px-14 border-b border-border/20">
             <input
               value={active.title}
               onChange={(e) => patchActive({ title: e.target.value })}
               placeholder="Click to add title"
-              className="w-full text-center text-2xl text-gray-700 bg-transparent outline-none placeholder:text-gray-300 font-light"
+              className="w-full text-center text-2xl text-foreground bg-transparent outline-none placeholder:text-muted-foreground/25 font-light"
             />
           </div>
           {/* Subtitle zone */}
@@ -152,7 +152,7 @@ function SlidesView() {
               value={active.subtitle}
               onChange={(e) => patchActive({ subtitle: e.target.value })}
               placeholder="Click to add subtitle"
-              className="w-full text-center text-sm text-gray-400 bg-transparent outline-none placeholder:text-gray-300"
+              className="w-full text-center text-sm text-muted-foreground bg-transparent outline-none placeholder:text-muted-foreground/25"
             />
           </div>
         </div>
