@@ -5,7 +5,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import {
   Hash, BrainCircuit, Lightbulb, ScrollText, Compass,
   Landmark, Mic, Dumbbell, BarChart2, Wallet, Clock,
-  Pencil, Globe, Settings, X,
+  Pencil, Globe, Layers, Settings, X,
 } from "lucide-react";
 import { RSVPProvider, useRSVP } from "@/contexts/RSVPContext";
 import { logActivity } from "@/lib/activityLog";
@@ -25,6 +25,7 @@ import { ModuleFinance }          from "@/modules/ModuleFinance";
 import { ModuleHistory }          from "@/modules/ModuleHistory";
 import { ModuleWorldHistory }     from "@/modules/ModuleWorldHistory";
 import { ModuleDrawing }          from "@/modules/ModuleDrawing";
+import { ModuleSheet }           from "@/modules/ModuleSheet";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -33,7 +34,7 @@ const SKILLS_STORAGE_KEY = "petra-module-last-practiced";
 type ModuleId =
   | "spider" | "maths" | "memory" | "logic" | "news"
   | "geography" | "politics" | "transcription" | "exercise"
-  | "finance" | "history" | "worldhistory" | "drawing" | "skills";
+  | "finance" | "history" | "worldhistory" | "drawing" | "sheet" | "skills";
 
 export type NavPosition = "bottom" | "top" | "left" | "right";
 export type ModuleOrder = "default" | "recent";
@@ -57,7 +58,8 @@ const MODULES: {
   { id: "history",       label: "Activity Log", Icon: Clock,        Component: ModuleHistory },
   { id: "worldhistory",  label: "History",      Icon: Globe,        Component: ModuleWorldHistory },
   { id: "drawing",       label: "Drawing",      Icon: Pencil,       Component: ModuleDrawing },
-  { id: "skills",        label: "Skills",     Icon: BarChart2,    Component: ModuleSkills },
+  { id: "sheet",         label: "Sheet",        Icon: Layers,       Component: ModuleSheet },
+  { id: "skills",        label: "Skills",       Icon: BarChart2,    Component: ModuleSkills },
 ];
 
 const WPM_OPTIONS      = [80, 120, 160, 200, 250, 300, 350, 400];
