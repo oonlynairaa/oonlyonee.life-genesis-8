@@ -1,8 +1,8 @@
-import { useState }    from "react";
+import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { Hash, BrainCircuit, Lightbulb, ScrollText, Compass, Landmark, Mic, Settings, X } from "lucide-react";
+import { Hash, BrainCircuit, Lightbulb, ScrollText, Compass, Landmark, Mic, BarChart2, Settings, X } from "lucide-react";
 import { RSVPProvider, useRSVP } from "@/contexts/RSVPContext";
 
 // ─── Module Registry ──────────────────────────────────────────────────────────
@@ -13,8 +13,11 @@ import { ModuleNews }     from "@/modules/ModuleNews";
 import { ModuleGeo }      from "@/modules/ModuleGeo";
 import { ModulePolitics }       from "@/modules/ModulePolitics";
 import { ModuleTranscription }  from "@/modules/ModuleTranscription";
+import { ModuleSkills }         from "@/modules/ModuleSkills";
 
-type ModuleId = "maths" | "memory" | "logic" | "news" | "geography" | "politics" | "transcription";
+const SKILLS_STORAGE_KEY = "petra-module-last-practiced";
+
+type ModuleId = "maths" | "memory" | "logic" | "news" | "geography" | "politics" | "transcription" | "skills";
 
 const MODULES: {
   id: ModuleId;
@@ -27,8 +30,9 @@ const MODULES: {
   { id: "logic",     label: "Logic",     Icon: Lightbulb,   Component: ModuleC },
   { id: "news",      label: "Patch",     Icon: ScrollText,  Component: ModuleNews },
   { id: "geography", label: "Navigate", Icon: Compass,     Component: ModuleGeo },
-  { id: "politics",       label: "Politics", Icon: Landmark, Component: ModulePolitics },
-  { id: "transcription", label: "Voice",    Icon: Mic,      Component: ModuleTranscription },
+  { id: "politics",       label: "Politics", Icon: Landmark,  Component: ModulePolitics },
+  { id: "transcription", label: "Voice",    Icon: Mic,       Component: ModuleTranscription },
+  { id: "skills",        label: "Skills",   Icon: BarChart2, Component: ModuleSkills },
 ];
 
 const WPM_OPTIONS      = [80, 120, 160, 200, 250, 300, 350, 400];
@@ -282,9 +286,28 @@ function AppInner() {
   const [activeId, setActiveId] = useState<ModuleId>("maths");
   const active = MODULES.find((m) => m.id === activeId)!;
 
+  // Record initial module visit on mount
+  useEffect(() => {
+    const stored = JSON.parse(localStorage.getItem(SKILLS_STORAGE_KEY) ?? "{}") as Record<string, number>;
+    if (!stored["maths"]) {
+      stored["maths"] = Date.now();
+      localStorage.setItem(SKILLS_STORAGE_KEY, JSON.stringify(stored));
+    }
+  }, []);
+
+  const handleSetActiveId = (id: ModuleId) => {
+    // Record this visit (skills page itself is not a tracked skill)
+    if (id !== "skills") {
+      const stored = JSON.parse(localStorage.getItem(SKILLS_STORAGE_KEY) ?? "{}") as Record<string, number>;
+      stored[id] = Date.now();
+      localStorage.setItem(SKILLS_STORAGE_KEY, JSON.stringify(stored));
+    }
+    setActiveId(id);
+  };
+
   return (
     <div className="flex h-[100dvh] bg-background overflow-hidden">
-      <Sidebar activeId={activeId} setActiveId={setActiveId} />
+      <Sidebar activeId={activeId} setActiveId={handleSetActiveId} />
       <main className="flex-1 overflow-y-auto">
         <active.Component />
       </main>
