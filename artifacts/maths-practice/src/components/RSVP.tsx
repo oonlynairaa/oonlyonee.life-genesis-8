@@ -1,115 +1,143 @@
 // ─── RSVP Component ───────────────────────────────────────────────────────────
 //
-// Phase 1 — Typewriter:
-//   Full text types out character-by-character over `introDuration` seconds.
-//   A bar timer counts down. When it hits zero, transitions to Phase 2.
+// When introEnabled:
+//   1. Fast typewriter  — full text typed in ~1.4 s
+//   2. Reading hold     — text stays on screen; countdown bar depletes over
+//                         `introDuration` seconds, then calls onDone()
+//   3. Condense exit    — AnimatePresence plays scale+blur exit on the intro
+//                         block, then cross-fades into…
+//   4. RSVP flash       — classic word-chunk flash at the configured WPM
 //
-// Phase 2 — Flash:
-//   Classic RSVP word-chunk-by-chunk display at the configured WPM.
-//
-// Both phases are skippable via settings.
+// When introEnabled = false: jumps straight to flash.
 
 import { useState, useEffect } from "react";
+import { motion, AnimatePresence } from "framer-motion";
 import { Play, Pause, RotateCcw } from "lucide-react";
 import { useRSVP } from "@/contexts/RSVPContext";
 
 interface RSVPProps {
-  text:      string;
-  autoPlay?: boolean;
+  text:       string;
   className?: string;
 }
 
-const TICK_MS = 50; // interval resolution
+const TYPING_MS = 1400; // fast typewriter completes in this many ms
+const TICK_MS   = 16;   // ~60 fps
 
-// ─── Phase 1: Typewriter ──────────────────────────────────────────────────────
+// ─── Intro phase (typing → reading) ──────────────────────────────────────────
 
-function TypingPhase({
+function IntroPhase({
   text,
-  duration,
+  readDuration,
   onDone,
-  className,
 }: {
-  text: string;
-  duration: number;
-  onDone: () => void;
-  className?: string;
+  text:         string;
+  readDuration: number;   // seconds
+  onDone:       () => void;
 }) {
-  const [elapsed,   setElapsed]   = useState(0);   // ms
+  const [sub,       setSub]       = useState<"typing" | "reading">("typing");
   const [charIndex, setCharIndex] = useState(0);
   const [cursor,    setCursor]    = useState(true);
+  const [readMs,    setReadMs]    = useState(0);
 
-  const totalMs = duration * 1000;
+  const readTotalMs = readDuration * 1000;
 
-  // Main typing + countdown interval
+  // ── Typing ──
   useEffect(() => {
+    if (sub !== "typing") return;
+    const charsPerTick = text.length / (TYPING_MS / TICK_MS);
     const id = setInterval(() => {
-      setElapsed((e) => {
-        const next = Math.min(e + TICK_MS, totalMs);
-        const progress = next / totalMs;
-        setCharIndex(Math.floor(progress * text.length));
-        if (next >= totalMs) {
+      setCharIndex((i) => {
+        const next = i + charsPerTick;
+        if (next >= text.length) {
           clearInterval(id);
-          setTimeout(onDone, 300); // brief pause before switching
+          setCharIndex(text.length);
+          setSub("reading");
+          return text.length;
         }
         return next;
       });
     }, TICK_MS);
     return () => clearInterval(id);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [text, totalMs]);
+  }, [sub, text]);
 
-  // Cursor blink
+  // ── Cursor blink during typing ──
   useEffect(() => {
+    if (sub !== "typing") return;
     const id = setInterval(() => setCursor((c) => !c), 500);
     return () => clearInterval(id);
-  }, []);
+  }, [sub]);
 
-  const progress    = elapsed / totalMs;
-  const visibleText = text.slice(0, charIndex);
-  const secondsLeft = Math.ceil((totalMs - elapsed) / 1000);
+  // ── Countdown during reading ──
+  useEffect(() => {
+    if (sub !== "reading") return;
+    const id = setInterval(() => {
+      setReadMs((ms) => {
+        const next = ms + TICK_MS;
+        if (next >= readTotalMs) {
+          clearInterval(id);
+          setTimeout(onDone, 0); // defer to avoid setState-in-render warning
+          return readTotalMs;
+        }
+        return next;
+      });
+    }, TICK_MS);
+    return () => clearInterval(id);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sub, readTotalMs]);
+
+  const visibleText  = text.slice(0, Math.floor(charIndex));
+  const readProgress = readMs / readTotalMs;
+  const secondsLeft  = Math.ceil((readTotalMs - readMs) / 1000);
 
   return (
-    <div className={`flex flex-col gap-3 ${className ?? ""}`}>
+    <div className="flex flex-col gap-3">
       {/* Typed text */}
-      <p className="text-sm text-foreground/55 leading-relaxed font-mono whitespace-pre-wrap break-words">
+      <p className="text-sm text-foreground/60 leading-relaxed font-mono whitespace-pre-wrap break-words">
         {visibleText}
-        <span
-          className={`
-            inline-block w-[2px] h-[0.9em] bg-primary/60 ml-[1px] align-middle
-            transition-opacity duration-75
-            ${cursor ? "opacity-100" : "opacity-0"}
-          `}
-        />
+        {sub === "typing" && (
+          <span
+            className={`
+              inline-block w-[2px] h-[0.9em] bg-primary/60 ml-[1px] align-middle
+              transition-opacity duration-75
+              ${cursor ? "opacity-100" : "opacity-0"}
+            `}
+          />
+        )}
       </p>
 
-      {/* Countdown bar */}
-      <div className="w-full bg-secondary rounded-full h-px overflow-hidden">
-        <div
-          className="bg-primary/50 h-px rounded-full"
-          style={{
-            width:      `${(1 - progress) * 100}%`,
-            transition: `width ${TICK_MS}ms linear`,
-          }}
-        />
-      </div>
-
-      {/* Timer label */}
-      <span className="text-[10px] font-mono tabular-nums text-muted-foreground/35 self-end">
-        {secondsLeft}s
-      </span>
+      {/* Countdown bar — appears once typing finishes */}
+      <AnimatePresence>
+        {sub === "reading" && (
+          <motion.div
+            key="bar"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 0.3 }}
+            className="flex flex-col gap-1"
+          >
+            <div className="w-full bg-secondary rounded-full h-px overflow-hidden">
+              <div
+                className="bg-primary/50 h-px rounded-full"
+                style={{
+                  width:      `${(1 - readProgress) * 100}%`,
+                  transition: `width ${TICK_MS}ms linear`,
+                }}
+              />
+            </div>
+            <span className="text-[10px] font-mono tabular-nums text-muted-foreground/35 self-end">
+              {secondsLeft}s
+            </span>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
 
-// ─── Phase 2: Flash ───────────────────────────────────────────────────────────
+// ─── Flash phase ──────────────────────────────────────────────────────────────
 
-function FlashPhase({
-  text,
-  className,
-}: {
-  text: string;
-  className?: string;
-}) {
+function FlashPhase({ text }: { text: string }) {
   const { wpm, chunkSize } = useRSVP();
 
   const allWords = text.trim().split(/\s+/);
@@ -117,7 +145,6 @@ function FlashPhase({
   for (let i = 0; i < allWords.length; i += chunkSize) {
     chunks.push(allWords.slice(i, i + chunkSize).join(" "));
   }
-
   const ms = Math.round((60_000 / wpm) * chunkSize);
 
   const [index,   setIndex]   = useState(0);
@@ -139,7 +166,7 @@ function FlashPhase({
   const restart = () => { setIndex(0); setPlaying(true); };
 
   return (
-    <div className={`flex flex-col items-center gap-2 ${className ?? ""}`}>
+    <div className="flex flex-col items-center gap-2">
       <div className="h-8 flex items-center justify-center">
         <span className="text-lg font-mono font-semibold tracking-widest text-foreground/50 select-none">
           {chunks[index]}
@@ -172,32 +199,58 @@ function FlashPhase({
   );
 }
 
-// ─── Exported component ───────────────────────────────────────────────────────
+// ─── Root ─────────────────────────────────────────────────────────────────────
 
 export function RSVP({ text, className }: RSVPProps) {
   const { enabled, introEnabled, introDuration } = useRSVP();
 
-  const [phase, setPhase] = useState<"typing" | "flash">(
-    introEnabled ? "typing" : "flash"
+  const [stage, setStage] = useState<"intro" | "flash">(
+    introEnabled ? "intro" : "flash"
   );
 
-  // Reset whenever key config changes
   useEffect(() => {
-    setPhase(introEnabled ? "typing" : "flash");
+    setStage(introEnabled ? "intro" : "flash");
   }, [text, introEnabled, introDuration]);
 
   if (!enabled) return null;
 
-  if (phase === "typing" && introEnabled) {
-    return (
-      <TypingPhase
-        text={text}
-        duration={introDuration}
-        onDone={() => setPhase("flash")}
-        className={className}
-      />
-    );
-  }
+  return (
+    <div className={className}>
+      <AnimatePresence mode="wait">
 
-  return <FlashPhase text={text} className={className} />;
+        {stage === "intro" && (
+          <motion.div
+            key="intro"
+            // condense exit: text shrinks to a point and blurs away
+            exit={{
+              scale:  0.1,
+              opacity: 0,
+              filter: "blur(12px)",
+              y: 8,
+            }}
+            transition={{ duration: 0.5, ease: "easeIn" }}
+          >
+            <IntroPhase
+              text={text}
+              readDuration={introDuration}
+              onDone={() => setStage("flash")}
+            />
+          </motion.div>
+        )}
+
+        {stage === "flash" && (
+          <motion.div
+            key="flash"
+            // expand-in from the condensed point
+            initial={{ opacity: 0, scale: 1.6, filter: "blur(6px)" }}
+            animate={{ opacity: 1, scale: 1,   filter: "blur(0px)" }}
+            transition={{ duration: 0.4, ease: "easeOut" }}
+          >
+            <FlashPhase text={text} />
+          </motion.div>
+        )}
+
+      </AnimatePresence>
+    </div>
+  );
 }
