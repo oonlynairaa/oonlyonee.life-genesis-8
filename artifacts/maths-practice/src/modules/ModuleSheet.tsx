@@ -52,7 +52,7 @@ const MODULE_CATALOG: { id: string; label: string; comingSoon?: boolean }[] = [
   { id: "transcription", label: "Voice"       },
   { id: "exercise",      label: "Exercise"    },
   { id: "finance",       label: "Finance"     },
-  { id: "drawing",       label: "Drawing"     },
+  { id: "drawing",       label: "Draw"        },
   { id: "sheet",         label: "Sheet"       },
   { id: "worldhistory",  label: "History",    comingSoon: true },
   { id: "skills",        label: "Skills"      },
@@ -383,7 +383,7 @@ const TYPE_OPTS: { id: SheetType; label: string; Icon: React.ComponentType<{ cla
   { id: "notes",       label: "Notes",       Icon: FileText },
   { id: "slides",      label: "Slides",      Icon: Monitor  },
   { id: "spreadsheet", label: "Spreadsheet", Icon: Table2   },
-  { id: "drawing",     label: "Drawing",     Icon: Pencil   },
+  { id: "drawing",     label: "Draw",        Icon: Pencil   },
 ];
 
 export function ModuleSheet() {
