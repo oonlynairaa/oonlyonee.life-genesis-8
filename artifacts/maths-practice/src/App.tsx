@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { Hash, BrainCircuit, Lightbulb, ScrollText, Compass, Landmark, Mic, Dumbbell, BarChart2, Wallet, Clock, Settings, X } from "lucide-react";
+import { Hash, BrainCircuit, Lightbulb, ScrollText, Compass, Landmark, Mic, Dumbbell, BarChart2, Wallet, Clock, Pencil, Settings, X } from "lucide-react";
 import { RSVPProvider, useRSVP } from "@/contexts/RSVPContext";
 import { logActivity } from "@/lib/activityLog";
 
@@ -19,13 +19,14 @@ import { ModuleSpider, SpiderIcon } from "@/modules/ModuleSpider";
 import { ModuleExercise }      from "@/modules/ModuleExercise";
 import { ModuleFinance }       from "@/modules/ModuleFinance";
 import { ModuleHistory }       from "@/modules/ModuleHistory";
+import { ModuleDrawing }       from "@/modules/ModuleDrawing";
 
 const SKILLS_STORAGE_KEY = "petra-module-last-practiced";
 
 type ModuleId =
   | "spider" | "maths" | "memory" | "logic" | "news"
   | "geography" | "politics" | "transcription" | "exercise"
-  | "finance" | "history" | "skills";
+  | "finance" | "history" | "drawing" | "skills";
 
 const MODULES: {
   id: ModuleId;
@@ -44,6 +45,7 @@ const MODULES: {
   { id: "exercise",      label: "Exercise",   Icon: Dumbbell,     Component: ModuleExercise },
   { id: "finance",       label: "Finance",    Icon: Wallet,       Component: ModuleFinance },
   { id: "history",       label: "History",    Icon: Clock,        Component: ModuleHistory },
+  { id: "drawing",       label: "Drawing",    Icon: Pencil,       Component: ModuleDrawing },
   { id: "skills",        label: "Skills",     Icon: BarChart2,    Component: ModuleSkills },
 ];
 
