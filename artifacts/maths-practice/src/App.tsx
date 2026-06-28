@@ -222,7 +222,7 @@ function Sidebar({ activeId, setActiveId }: {
 
   return (
     <nav
-      className="relative w-[72px] flex-shrink-0 flex flex-col items-center pt-6 pb-4 border-r border-border bg-secondary/20"
+      className="relative w-14 flex-shrink-0 flex flex-col items-center pt-6 pb-4 border-r border-border bg-secondary/20"
       aria-label="Module navigation"
     >
       {/* Module buttons */}
@@ -234,7 +234,7 @@ function Sidebar({ activeId, setActiveId }: {
             data-testid={`nav-${id}`}
             title={label}
             className={`
-              w-12 h-14 rounded-xl flex flex-col items-center justify-center gap-1
+              w-10 h-10 rounded-xl flex items-center justify-center
               transition-all duration-200
               ${activeId === id
                 ? "bg-primary text-primary-foreground shadow-md shadow-primary/30"
@@ -243,7 +243,6 @@ function Sidebar({ activeId, setActiveId }: {
             `}
           >
             <Icon className="w-4 h-4" />
-            <span className="text-[9px] font-semibold tracking-wide leading-none">{label}</span>
           </button>
         ))}
       </div>
@@ -259,7 +258,7 @@ function Sidebar({ activeId, setActiveId }: {
           data-testid="btn-settings"
           title="Settings"
           className={`
-            w-12 h-12 rounded-xl flex flex-col items-center justify-center gap-1
+            w-10 h-10 rounded-xl flex items-center justify-center
             transition-all duration-300
             opacity-40 hover:opacity-80
             ${settingsOpen || enabled
@@ -269,7 +268,6 @@ function Sidebar({ activeId, setActiveId }: {
           `}
         >
           <Settings className="w-4 h-4" />
-          <span className="text-[9px] font-semibold tracking-wide leading-none">Settings</span>
         </button>
       </div>
     </nav>
