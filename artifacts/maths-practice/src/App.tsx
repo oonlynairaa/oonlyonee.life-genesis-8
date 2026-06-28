@@ -325,62 +325,44 @@ function NavCapsule({
 
   return (
     <div className={`fixed z-50 ${posClass[navPosition]}`}>
-      <div
-        className={`
-          relative flex ${flexDir} items-center gap-1 ${padding} ${sizeClass}
-          bg-background/85 backdrop-blur-2xl
-          border border-white/[0.06]
-          rounded-full
-          shadow-[0_8px_40px_rgba(0,0,0,0.55),0_0_0_1px_rgba(255,255,255,0.03)]
-          [scrollbar-width:none] [&::-webkit-scrollbar]:hidden
-        `}
-      >
-        {/* Module buttons */}
-        {sortedModules.map(({ id, label, Icon }) => (
-          <button
-            key={id}
-            onClick={() => setActiveId(id)}
-            data-testid={`nav-${id}`}
-            title={label}
-            className={`
-              ${btnBase}
-              ${activeId === id
-                ? "bg-primary text-primary-foreground shadow-md shadow-primary/40"
-                : "text-muted-foreground/50 hover:bg-white/[0.07] hover:text-foreground"
-              }
-            `}
-          >
-            <Icon className="w-4 h-4" />
-          </button>
-        ))}
+      {/*
+        Outer wrapper is `relative` so the settings panel can escape
+        the overflow-clipped scroll area below.
+      */}
+      <div className="relative">
+        <AnimatePresence>
+          {settingsOpen && (
+            <SettingsPanel
+              onClose={() => setSettingsOpen(false)}
+              navPosition={navPosition} setNavPosition={setNavPosition}
+              moduleOrder={moduleOrder} setModuleOrder={setModuleOrder}
+            />
+          )}
+        </AnimatePresence>
 
-        {/* Divider */}
-        <div className={divider} />
+        <div className={`flex ${flexDir} items-center gap-1 ${padding} bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-full shadow-[0_8px_40px_rgba(0,0,0,0.55),0_0_0_1px_rgba(255,255,255,0.03)]`}>
+          {/* Scrollable icons — overflow isolated to this inner div only */}
+          <div className={`flex ${flexDir} items-center gap-1 ${sizeClass} [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`}>
+            {sortedModules.map(({ id, label, Icon }) => (
+              <button
+                key={id}
+                onClick={() => setActiveId(id)}
+                data-testid={`nav-${id}`}
+                title={label}
+                className={`${btnBase} ${activeId === id ? "bg-primary text-primary-foreground shadow-md shadow-primary/40" : "text-muted-foreground/50 hover:bg-white/[0.07] hover:text-foreground"}`}
+              >
+                <Icon className="w-4 h-4" />
+              </button>
+            ))}
+          </div>
 
-        {/* Settings button + panel */}
-        <div className="relative flex-shrink-0">
-          <AnimatePresence>
-            {settingsOpen && (
-              <SettingsPanel
-                onClose={() => setSettingsOpen(false)}
-                navPosition={navPosition}  setNavPosition={setNavPosition}
-                moduleOrder={moduleOrder}  setModuleOrder={setModuleOrder}
-              />
-            )}
-          </AnimatePresence>
+          <div className={divider} />
 
           <button
             onClick={() => setSettingsOpen((o) => !o)}
             data-testid="btn-settings"
             title="Settings"
-            className={`
-              ${btnBase}
-              transition-all duration-300
-              ${settingsOpen || enabled
-                ? "text-primary opacity-80 shadow-[0_0_10px_2px] shadow-primary/20 ring-1 ring-primary/25"
-                : "text-muted-foreground/40 hover:bg-white/[0.07] hover:text-muted-foreground/80"
-              }
-            `}
+            className={`${btnBase} transition-all duration-300 ${settingsOpen || enabled ? "text-primary opacity-80 shadow-[0_0_10px_2px] shadow-primary/20 ring-1 ring-primary/25" : "text-muted-foreground/40 hover:bg-white/[0.07] hover:text-muted-foreground/80"}`}
           >
             <Settings className="w-4 h-4" />
           </button>
