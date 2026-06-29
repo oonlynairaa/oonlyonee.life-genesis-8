@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { RSVP } from "@/components/RSVP";
 import { useHint } from "@/contexts/HintContext";
+import { AnatomyBody } from "@/modules/AnatomyBody";
 
 const GYM_DATA = [
   {
@@ -72,7 +73,7 @@ const CALISTHENICS_RSVP =
   "Master your bodyweight first. Progress through leverage and skill progressions — from basic push-ups to handstand push-ups, " +
   "from pull-ups to front levers. Consistency and body control are everything.";
 
-type Tab = "gym" | "calisthenics";
+type Tab = "gym" | "calisthenics" | "body";
 
 function ExerciseGroup({
   group,
@@ -122,11 +123,10 @@ export function ModuleExercise() {
   return (
     <div className="flex flex-col h-full">
       {/* ── Header ── */}
-      <div className="px-8 py-6 border-b border-border/30">
+      <div className="px-8 py-4 border-b border-border/30 flex-shrink-0">
         <div className="flex items-center justify-between gap-4">
-          {/* Tabs */}
           <div className="flex gap-1 bg-secondary/50 rounded-xl p-1">
-            {(["gym", "calisthenics"] as Tab[]).map((t) => (
+            {(["gym", "calisthenics", "body"] as Tab[]).map((t) => (
               <button
                 key={t}
                 onClick={() => setTab(t)}
@@ -145,7 +145,7 @@ export function ModuleExercise() {
           </div>
         </div>
 
-        {hintOpen && (
+        {hintOpen && tab !== "body" && (
           <div className="mt-4">
             <RSVP text={rsvp} />
           </div>
@@ -153,11 +153,15 @@ export function ModuleExercise() {
       </div>
 
       {/* ── Content ── */}
-      <div className="flex-1 overflow-y-auto px-8 py-6 flex flex-col gap-6">
-        {data.map(({ group, exercises, hue }) => (
-          <ExerciseGroup key={group} group={group} exercises={exercises} hue={hue} />
-        ))}
-      </div>
+      {tab === "body" ? (
+        <AnatomyBody />
+      ) : (
+        <div className="flex-1 overflow-y-auto px-8 py-6 flex flex-col gap-6">
+          {data.map(({ group, exercises, hue }) => (
+            <ExerciseGroup key={group} group={group} exercises={exercises} hue={hue} />
+          ))}
+        </div>
+      )}
     </div>
   );
 }

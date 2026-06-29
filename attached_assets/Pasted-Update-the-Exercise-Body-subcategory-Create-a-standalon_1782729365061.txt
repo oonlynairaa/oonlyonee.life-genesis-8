@@ -1,0 +1,44 @@
+Update the Exercise → Body subcategory.
+
+Create a standalone tessellated flat anatomy diagram of the full human muscular system.
+
+Do not create a smooth 3D model. Do not use realistic muscle shading, textures, gradients, or coloured muscle groups. The anatomy model should be made entirely from straight line segments, polygon outlines, triangular tessellation, and wireframe geometry.
+
+Visual style:
+
+* Monochrome only.
+* Use thin white, grey, or faint blue-white lines.
+* The model should look almost hollow, like a transparent anatomical wireframe.
+* It should still resemble a 3D human muscular anatomy figure, but it must be a flat 2D tessellated diagram.
+* Muscle groups should remain identifiable through shape, outline density, and line structure, not colour.
+* Use front-view anatomy as the primary visible layer.
+* Include back-view/internal rear-side lines subtly visible through the figure.
+* Lines furthest away from the viewer should be faded, lower opacity, and thinner so they do not obstruct the foremost anatomy lines.
+* Foreground/front-facing lines should be brighter and clearer.
+* Rear/deeper lines should be 20–35% opacity.
+* Do not fill polygons with solid colour.
+* Do not use colourful regions or labels directly on the body.
+
+Interaction requirements:
+
+* Add this as a subcategory inside the Exercise module called “Body”.
+* The Body section should open as a standalone anatomy viewer.
+* The diagram should sit centrally in the page.
+* It should support zoom, pan, and reset view.
+* Optional: allow toggling front lines, rear/depth lines, and muscle-group outline emphasis.
+
+Navigation tooltip behaviour:
+
+* Icons/modules in the navigation bar should require a long press of 0.3 seconds before entering selection/pick mode.
+* When the hold begins, the icon/module being held should highlight or glow to show it is being selected.
+* The tooltip must appear outside the navigation bar.
+* If the nav bar is at the bottom, place the tooltip centred above the held icon.
+* If the nav bar is on another side, place the tooltip in the opposite direction outside the nav bar.
+* Tooltip text:
+    First line: “Hold for 0.3 seconds to select”
+    Second line: “Release to pick this module”
+* The tooltip should be a small floating capsule with subtle border, shadow, and a small pointer aimed at the held icon.
+* After the 0.3 second hold completes, keep the selected icon highlighted until another module is selected or the mode is cancelled.
+
+Important:
+Prioritise clean interaction, mobile usability, and visual clarity. The anatomy diagram should feel technical, skeletal, hollow, and tessellated — not colourful, not realistic, not smooth, and not like a 3D rendered model.

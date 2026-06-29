@@ -360,8 +360,9 @@ function TopToolbar({
   );
 }
 
-// ─── Portal Tooltip ───────────────────────────────────────────────────────────
+// ─── Portal Tooltips ──────────────────────────────────────────────────────────
 
+// Simple hover tooltip — used for utility buttons (⊞, ⚙)
 function NavTooltip({ text, rect, navPosition }: {
   text:        string;
   rect:        DOMRect;
@@ -386,6 +387,96 @@ function NavTooltip({ text, rect, navPosition }: {
       className="px-2.5 py-1 rounded-full bg-background/92 backdrop-blur-xl border border-white/[0.08] shadow-lg shadow-black/50 text-[10px] font-medium text-foreground whitespace-nowrap"
     >
       {text}
+    </motion.div>,
+    document.body,
+  );
+}
+
+// Hold tooltip — shown on long-press of a module icon
+// phase "holding" = counting to 0.3s; phase "ready" = can release to pick
+function NavHoldTooltip({ label, phase, rect, navPosition }: {
+  label:       string;
+  phase:       "holding" | "ready";
+  rect:        DOMRect;
+  navPosition: NavPosition;
+}) {
+  const GAP = 14;
+  const arrowPos: React.CSSProperties = (() => {
+    switch (navPosition) {
+      case "bottom": return { bottom: -5, left: "50%", transform: "translateX(-50%) rotate(45deg)" };
+      case "top":    return { top:    -5, left: "50%", transform: "translateX(-50%) rotate(45deg)" };
+      case "left":   return { left:   -5, top:  "50%", transform: "translateY(-50%) rotate(45deg)" };
+      case "right":  return { right:  -5, top:  "50%", transform: "translateY(-50%) rotate(45deg)" };
+    }
+  })();
+  const motionDir = (() => {
+    switch (navPosition) {
+      case "bottom": return { y: 6 };
+      case "top":    return { y: -6 };
+      case "left":   return { x: -6 };
+      case "right":  return { x: 6 };
+    }
+  })();
+  const style: React.CSSProperties = (() => {
+    switch (navPosition) {
+      case "bottom": return { position: "fixed", left: rect.left + rect.width / 2, top:    rect.top  - GAP, transform: "translateX(-50%) translateY(-100%)", zIndex: 9999, pointerEvents: "none" };
+      case "top":    return { position: "fixed", left: rect.left + rect.width / 2, top:    rect.bottom + GAP, transform: "translateX(-50%)",                 zIndex: 9999, pointerEvents: "none" };
+      case "left":   return { position: "fixed", left: rect.right + GAP,           top:    rect.top + rect.height / 2, transform: "translateY(-50%)",        zIndex: 9999, pointerEvents: "none" };
+      case "right":  return { position: "fixed", right: window.innerWidth - rect.left + GAP, top: rect.top + rect.height / 2, transform: "translateY(-50%)", zIndex: 9999, pointerEvents: "none" };
+    }
+  })();
+
+  return createPortal(
+    <motion.div
+      initial={{ opacity: 0, scale: 0.88, ...motionDir }}
+      animate={{ opacity: 1, scale: 1,    x: 0, y: 0 }}
+      exit={{    opacity: 0, scale: 0.88, ...motionDir }}
+      transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
+      style={style}
+    >
+      <div className="relative bg-background/96 backdrop-blur-2xl border border-white/[0.1] rounded-xl shadow-2xl shadow-black/60 overflow-hidden">
+        {/* Progress bar — fills over 300ms during "holding" phase */}
+        <AnimatePresence>
+          {phase === "holding" && (
+            <motion.div
+              key="bar"
+              className="absolute top-0 left-0 h-0.5 bg-primary/50"
+              initial={{ width: "0%" }}
+              animate={{ width: "100%" }}
+              transition={{ duration: 0.3, ease: "linear" }}
+            />
+          )}
+          {phase === "ready" && (
+            <motion.div
+              key="bar-done"
+              className="absolute top-0 left-0 h-0.5 bg-primary/80 w-full"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+            />
+          )}
+        </AnimatePresence>
+
+        <div className="px-3 pt-3 pb-2.5 flex flex-col gap-0.5 min-w-[148px]">
+          {/* Module label */}
+          <span className={`text-[11px] font-semibold font-mono whitespace-nowrap transition-colors duration-200 ${phase === "ready" ? "text-foreground" : "text-foreground/60"}`}>
+            {label}
+          </span>
+          {/* Line 1 */}
+          <span className={`text-[9px] font-mono whitespace-nowrap transition-colors duration-200 ${phase === "ready" ? "text-muted-foreground/40 line-through" : "text-muted-foreground/70"}`}>
+            Hold for 0.3 seconds to select
+          </span>
+          {/* Line 2 */}
+          <span className={`text-[9px] font-mono whitespace-nowrap transition-colors duration-200 ${phase === "ready" ? "text-primary/80" : "text-muted-foreground/30"}`}>
+            Release to pick this module
+          </span>
+        </div>
+
+        {/* Pointer arrow */}
+        <div
+          className="absolute w-2.5 h-2.5 bg-background/96 border-r border-b border-white/[0.1]"
+          style={arrowPos}
+        />
+      </div>
     </motion.div>,
     document.body,
   );
@@ -466,11 +557,59 @@ function NavCapsule({
   settingsOpen:   boolean;
   navPosition:    NavPosition;
 }) {
+  // Hover tooltip — only for utility buttons (⊞, ⚙)
   const [hoveredId,    setHoveredId]    = useState<string | null>(null);
   const [hoveredRect,  setHoveredRect]  = useState<DOMRect | null>(null);
   const [managerOpen,  setManagerOpen]  = useState(false);
   const capsuleRef   = useRef<HTMLDivElement>(null);
   const isDraggingRef = useRef(false);
+
+  // Long-press state — for module icons
+  const [holdId,    setHoldId]    = useState<string | null>(null);
+  const [holdPhase, setHoldPhase] = useState<"holding" | "ready">("holding");
+  const [holdRect,  setHoldRect]  = useState<DOMRect | null>(null);
+  const holdPhaseRef  = useRef<"holding" | "ready">("holding");
+  holdPhaseRef.current = holdPhase;
+  const holdTimerRef  = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pointerStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  const clearHold = useCallback(() => {
+    if (holdTimerRef.current) { clearTimeout(holdTimerRef.current); holdTimerRef.current = null; }
+    setHoldId(null);
+    setHoldPhase("holding");
+    setHoldRect(null);
+    pointerStartRef.current = null;
+  }, []);
+
+  const onModulePointerDown = useCallback((id: string, e: React.PointerEvent) => {
+    if (isDraggingRef.current) return;
+    // Do NOT call setPointerCapture — framer-motion Reorder needs pointer events for drag
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    pointerStartRef.current = { x: e.clientX, y: e.clientY };
+    setHoldId(id);
+    setHoldPhase("holding");
+    setHoldRect(rect);
+    holdTimerRef.current = setTimeout(() => {
+      setHoldPhase("ready");
+      holdPhaseRef.current = "ready";
+      if ("vibrate" in navigator) navigator.vibrate(12);
+    }, 300);
+  }, []);
+
+  const onModulePointerMove = useCallback((e: React.PointerEvent) => {
+    // Without capture, this only fires while pointer stays within the button.
+    // Drag cancellation is handled by onDragStart → clearHold on the Reorder.Item.
+    if (!pointerStartRef.current || !holdId) return;
+    const dx = Math.abs(e.clientX - pointerStartRef.current.x);
+    const dy = Math.abs(e.clientY - pointerStartRef.current.y);
+    if (dx > 7 || dy > 7) clearHold();
+  }, [holdId, clearHold]);
+
+  const onModulePointerUp = useCallback((id: string) => {
+    const wasReady = holdPhaseRef.current === "ready";
+    clearHold();
+    if (wasReady && !isDraggingRef.current) setActiveId(id as ModuleId);
+  }, [clearHold, setActiveId]);
 
   const isVertical  = navPosition === "left" || navPosition === "right";
   const visibleMods = orderedIds.map(id => MODULES.find(m => m.id === id)).filter(Boolean) as typeof MODULES;
@@ -558,31 +697,42 @@ function NavCapsule({
             margin: 0,
           }}
         >
-          {visibleMods.map(({ id, label, Icon }) => (
-            <Reorder.Item
-              key={id}
-              value={id}
-              as="div"
-              style={{ flexShrink: 0, position: "relative" }}
-              whileDrag={{ scale: 1.14, zIndex: 999, boxShadow: "0 12px 40px rgba(0,0,0,0.55)", borderRadius: 12 }}
-              onDragStart={() => { isDraggingRef.current = true; setHoveredId(null); }}
-              onDragEnd={() => setTimeout(() => { isDraggingRef.current = false; }, 60)}
-              onMouseEnter={(e) => onHover(id, e)}
-              onMouseLeave={onLeave}
-            >
-              <button
-                onClick={() => { if (!isDraggingRef.current) setActiveId(id as ModuleId); }}
-                data-testid={`nav-${id}`}
-                className={`${btnBase} ${
-                  activeId === id
-                    ? "bg-primary text-primary-foreground shadow-md shadow-primary/40"
-                    : "text-muted-foreground/50 hover:bg-white/[0.07] hover:text-foreground"
-                }`}
+          {visibleMods.map(({ id, label: _label, Icon }) => {
+            const isHeld  = holdId === id;
+            const isReady = isHeld && holdPhase === "ready";
+            return (
+              <Reorder.Item
+                key={id}
+                value={id}
+                as="div"
+                style={{ flexShrink: 0, position: "relative" }}
+                whileDrag={{ scale: 1.14, zIndex: 999, boxShadow: "0 12px 40px rgba(0,0,0,0.55)", borderRadius: 12 }}
+                onDragStart={() => { isDraggingRef.current = true; clearHold(); }}
+                onDragEnd={() => setTimeout(() => { isDraggingRef.current = false; }, 60)}
               >
-                <JiggleIcon Icon={Icon} />
-              </button>
-            </Reorder.Item>
-          ))}
+                <button
+                  data-testid={`nav-${id}`}
+                  onPointerDown={(e) => onModulePointerDown(id, e)}
+                  onPointerMove={onModulePointerMove}
+                  onPointerUp={() => onModulePointerUp(id)}
+                  onPointerLeave={clearHold}
+                  onPointerCancel={clearHold}
+                  className={`${btnBase} transition-all duration-150 ${
+                    activeId === id
+                      ? "bg-primary text-primary-foreground shadow-md shadow-primary/40"
+                      : isReady
+                        ? "bg-white/[0.12] text-foreground ring-1 ring-white/20 shadow-md shadow-white/10"
+                        : isHeld
+                          ? "bg-white/[0.06] text-foreground/70"
+                          : "text-muted-foreground/50 hover:bg-white/[0.07] hover:text-foreground"
+                  }`}
+                  style={isReady ? { filter: "drop-shadow(0 0 6px rgba(255,255,255,0.35))" } : undefined}
+                >
+                  <JiggleIcon Icon={Icon} />
+                </button>
+              </Reorder.Item>
+            );
+          })}
         </Reorder.Group>
 
         {/* Divider */}
@@ -627,7 +777,7 @@ function NavCapsule({
         </div>
       </div>
 
-      {/* Portal-rendered tooltip — never clipped by nav overflow */}
+      {/* Hover tooltip — utility buttons only */}
       <AnimatePresence>
         {hoveredId && hoveredRect && tooltipLabel && (
           <NavTooltip
@@ -637,6 +787,22 @@ function NavCapsule({
             navPosition={navPosition}
           />
         )}
+      </AnimatePresence>
+
+      {/* Hold tooltip — module icons */}
+      <AnimatePresence>
+        {holdId && holdRect && (() => {
+          const mod = MODULES.find(m => m.id === holdId);
+          return mod ? (
+            <NavHoldTooltip
+              key={holdId}
+              label={mod.label}
+              phase={holdPhase}
+              rect={holdRect}
+              navPosition={navPosition}
+            />
+          ) : null;
+        })()}
       </AnimatePresence>
     </div>
   );
