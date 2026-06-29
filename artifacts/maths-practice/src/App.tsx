@@ -634,9 +634,9 @@ function AppInner() {
   return (
     <HintContext.Provider value={hintState === "open"}>
     <div ref={mainRef} className="h-[100dvh] bg-background overflow-hidden relative">
-      <main className="absolute inset-0 overflow-y-auto" style={mainStyle}>
-        <div className="min-h-full flex flex-col">
-          <div className="flex-1">
+      <main className="absolute inset-0 overflow-hidden" style={mainStyle}>
+        <div className="h-full flex flex-col">
+          <div className="flex-1 min-h-0">
             <active.Component />
           </div>
         </div>
