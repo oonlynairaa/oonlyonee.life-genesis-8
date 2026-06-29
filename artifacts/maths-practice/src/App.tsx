@@ -548,6 +548,18 @@ function AppInner() {
     setSettingsOpen(true);
   }, []);
 
+  // Toggle settings: open if closed, close if open
+  const toggleSettings = useCallback(() => {
+    setSettingsOpen((prev) => {
+      if (prev) return false;
+      const pinnedPos = settingsPinnedRef.current
+        ? loadLS<{ x: number; y: number } | null>("petra-settings-pos", null)
+        : null;
+      setSettingsPos(pinnedPos ?? computeDefaultSettingsPos(navPositionRef.current));
+      return true;
+    });
+  }, []);
+
   // When navPosition changes while settings open + not pinned, reposition
   useEffect(() => {
     if (settingsOpen && !settingsPinned) {
@@ -676,7 +688,7 @@ function AppInner() {
         activeId={activeId}
         setActiveId={handleSetActiveId}
         sortedModules={sortedModules}
-        onOpenSettings={openSettings}
+        onOpenSettings={toggleSettings}
         navPosition={navPosition}
       />
     </div>
