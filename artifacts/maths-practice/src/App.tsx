@@ -354,7 +354,7 @@ function TopToolbar({
         {/* Title capsule — first click shows ?, second click closes */}
         <button
           onClick={onTitleClick}
-          className="pointer-events-auto h-[52px] flex items-center bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-full px-4 shadow-[0_4px_24px_rgba(0,0,0,0.4),0_0_0_1px_rgba(255,255,255,0.03)] transition-all duration-150 hover:bg-background/95 active:scale-[0.97]"
+          className="pointer-events-auto h-[52px] flex items-center bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-full px-8 shadow-[0_4px_24px_rgba(0,0,0,0.4),0_0_0_1px_rgba(255,255,255,0.03)] transition-all duration-150 hover:bg-background/95 active:scale-[0.97]"
         >
           <span className="text-xs font-semibold text-foreground select-none">{moduleLabel}</span>
         </button>
