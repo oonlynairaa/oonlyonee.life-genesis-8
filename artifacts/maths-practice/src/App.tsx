@@ -5,7 +5,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import {
   Hash, BrainCircuit, Lightbulb, ScrollText, Compass,
   Landmark, Mic, Dumbbell, BarChart2, Wallet, Clock,
-  Globe, Layers, Settings, X, Pin, PinOff,
+  Globe, Layers, Settings, X, Pin, PinOff, MoreVertical,
 } from "lucide-react";
 import { RSVPProvider, useRSVP } from "@/contexts/RSVPContext";
 import { logActivity } from "@/lib/activityLog";
@@ -153,6 +153,7 @@ function SettingsPanel({
   onClose, pinned, setPinned,
   navPosition, setNavPosition,
   moduleOrder, setModuleOrder,
+  activeModuleId,
 }: {
   onClose:       () => void;
   pinned:        boolean;
@@ -161,6 +162,7 @@ function SettingsPanel({
   setNavPosition:(p: NavPosition) => void;
   moduleOrder:   ModuleOrder;
   setModuleOrder:(o: ModuleOrder) => void;
+  activeModuleId: ModuleId;
 }) {
   const {
     enabled, wpm, chunkSize, introEnabled, introDuration,
@@ -173,6 +175,16 @@ function SettingsPanel({
   const rowClass = `flex items-center justify-between gap-4 py-2.5 px-3 rounded-lg transition-all duration-300 opacity-40 hover:opacity-80 ${enabled ? glowClass : ""}`;
 
   const selectClass = `bg-secondary border border-border rounded-md text-xs font-mono text-foreground px-2 py-1 outline-none cursor-pointer hover:border-primary/40 transition-colors duration-200 ${enabled ? "opacity-100" : "opacity-40 pointer-events-none"}`;
+
+  // Module-specific: maths custom digits
+  const [mathsCustomDigits, setMathsCustomDigits] = useState(() =>
+    Math.max(1, Math.min(6, parseInt(localStorage.getItem("petra-maths-custom-digits") ?? "3", 10)))
+  );
+  const updateMathsDigits = (d: number) => {
+    const clamped = Math.max(1, Math.min(6, d));
+    setMathsCustomDigits(clamped);
+    localStorage.setItem("petra-maths-custom-digits", String(clamped));
+  };
 
   return (
     <motion.div
@@ -196,6 +208,32 @@ function SettingsPanel({
       </div>
 
       <div className="flex flex-col gap-1">
+        {/* Module-specific settings */}
+        {activeModuleId === "maths" && (
+          <div className="flex flex-col gap-2 py-2.5 px-3 rounded-lg opacity-60 hover:opacity-90 transition-opacity">
+            <span className="text-xs font-semibold font-mono text-muted-foreground">Maths — Custom digits</span>
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] text-muted-foreground/60">Max digits per operand</span>
+              <div className="flex items-center gap-1 bg-secondary/50 rounded-lg px-1.5 py-1">
+                <button
+                  onClick={() => updateMathsDigits(mathsCustomDigits - 1)}
+                  className="w-6 h-6 rounded text-xs font-mono text-muted-foreground hover:text-foreground hover:bg-white/5 transition-colors"
+                >
+                  −
+                </button>
+                <span className="text-xs font-mono text-foreground min-w-[1.2rem] text-center">{mathsCustomDigits}</span>
+                <button
+                  onClick={() => updateMathsDigits(mathsCustomDigits + 1)}
+                  className="w-6 h-6 rounded text-xs font-mono text-muted-foreground hover:text-foreground hover:bg-white/5 transition-colors"
+                >
+                  +
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeModuleId === "maths" && <div className="border-t border-border/40 my-1" />}
         {/* Nav Position */}
         <div className="flex flex-col gap-2 py-2.5 px-3 rounded-lg opacity-60 hover:opacity-90 transition-opacity">
           <span className="text-xs font-semibold font-mono text-muted-foreground">Nav position</span>
@@ -279,25 +317,13 @@ function SettingsPanel({
 
 function TopToolbar({
   moduleLabel,
-  settingsOpen, setSettingsOpen, settingsPinned, setSettingsPinned,
   rsvpQuickOpen, setRsvpQuickOpen,
-  navPosition, setNavPosition,
-  moduleOrder, setModuleOrder,
-  settingsRef, rsvpRef,
+  onOpenSettings,
 }: {
   moduleLabel:      string;
-  settingsOpen:     boolean;
-  setSettingsOpen:  (v: boolean) => void;
-  settingsPinned:   boolean;
-  setSettingsPinned:(v: boolean) => void;
   rsvpQuickOpen:    boolean;
   setRsvpQuickOpen: (v: boolean) => void;
-  navPosition:      NavPosition;
-  setNavPosition:   (p: NavPosition) => void;
-  moduleOrder:      ModuleOrder;
-  setModuleOrder:   (o: ModuleOrder) => void;
-  settingsRef:      React.RefObject<HTMLDivElement | null>;
-  rsvpRef:          React.RefObject<HTMLDivElement | null>;
+  onOpenSettings:   () => void;
 }) {
   const { enabled, wpm, chunkSize } = useRSVP();
 
@@ -310,7 +336,7 @@ function TopToolbar({
 
       {/* RSVP indicator + quick panel */}
       {enabled && (
-        <div ref={rsvpRef} className="pointer-events-auto relative">
+        <div className="pointer-events-auto relative">
           <AnimatePresence>
             {rsvpQuickOpen && <RSVPQuickPanel onClose={() => setRsvpQuickOpen(false)} />}
           </AnimatePresence>
@@ -324,31 +350,13 @@ function TopToolbar({
         </div>
       )}
 
-      {/* Settings toggle */}
+      {/* Three-dots quick settings trigger */}
       <button
-        onClick={() => setSettingsOpen(!settingsOpen)}
-        className={`pointer-events-auto w-9 h-9 rounded-full flex items-center justify-center transition-all duration-300 border ${
-          settingsOpen || enabled
-            ? "bg-background/85 text-primary border-white/[0.06] shadow-[0_0_10px_2px] shadow-primary/20 ring-1 ring-primary/25"
-            : "bg-background/85 text-muted-foreground/50 border-white/[0.06] hover:text-foreground shadow-[0_4px_24px_rgba(0,0,0,0.4)]"
-        }`}
+        onClick={onOpenSettings}
+        className="pointer-events-auto w-9 h-9 rounded-full flex items-center justify-center bg-background/85 text-muted-foreground/50 border border-white/[0.06] hover:text-foreground shadow-[0_4px_24px_rgba(0,0,0,0.4)] transition-all duration-300"
       >
-        <Settings className="w-4 h-4" />
+        <MoreVertical className="w-4 h-4" />
       </button>
-
-      {/* Settings panel renders here in portal-like fashion */}
-      <AnimatePresence>
-        {settingsOpen && (
-          <div ref={settingsRef} className="fixed top-14 right-4 z-[60]">
-            <SettingsPanel
-              onClose={() => setSettingsOpen(false)}
-              pinned={settingsPinned} setPinned={setSettingsPinned}
-              navPosition={navPosition} setNavPosition={setNavPosition}
-              moduleOrder={moduleOrder} setModuleOrder={setModuleOrder}
-            />
-          </div>
-        )}
-      </AnimatePresence>
     </div>
   );
 }
@@ -356,18 +364,17 @@ function TopToolbar({
 // ─── NavCapsule ───────────────────────────────────────────────────────────────────
 
 function NavCapsule({
-  activeId, setActiveId, sortedModules,
+  activeId, setActiveId, sortedModules, onOpenSettings,
 }: {
   activeId:       ModuleId;
   setActiveId:    (id: ModuleId) => void;
   sortedModules:  typeof MODULES;
+  onOpenSettings: () => void;
 }) {
   const [hovered, setHovered] = useState<string | null>(null);
-  const isHorizontal = true; // always horizontal now for simplicity
 
   const posClass = "bottom-4 left-1/2 -translate-x-1/2";
   const sizeClass = "max-w-[calc(100vw-2rem)] overflow-x-auto";
-
   const btnBase = "w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 transition-all duration-200";
 
   return (
@@ -402,6 +409,20 @@ function NavCapsule({
             </AnimatePresence>
           </div>
         ))}
+
+        {/* Divider */}
+        <div className="w-px h-5 bg-white/10 mx-0.5 flex-shrink-0" />
+
+        {/* Settings gear in nav capsule */}
+        <div className="relative flex-shrink-0">
+          <button
+            onClick={onOpenSettings}
+            title="Settings"
+            className={`${btnBase} text-muted-foreground/50 hover:bg-white/[0.07] hover:text-foreground`}
+          >
+            <Settings className="w-4 h-4" />
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -447,20 +468,16 @@ function AppInner() {
     setActiveId(id);
   };
 
-  // Click-outside to close unpinned settings / RSVP quick
+  // Click-outside to close unpinned settings
   const mainRef = useRef<HTMLDivElement>(null);
   const settingsRef = useRef<HTMLDivElement>(null);
-  const rsvpRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const handler = (e: MouseEvent) => {
       const target = e.target as HTMLElement;
-      const insideMain   = mainRef.current?.contains(target) ?? false;
+      const insideMain     = mainRef.current?.contains(target) ?? false;
       const insideSettings = settingsRef.current?.contains(target) ?? false;
-      const insideRSVP   = rsvpRef.current?.contains(target) ?? false;
-      // Close if click is in main area (but not in a panel)
-      if (insideMain && !insideSettings && !insideRSVP) {
-        if (!settingsPinned) setSettingsOpen(false);
-        setRsvpQuickOpen(false);
+      if (insideMain && !insideSettings && !settingsPinned) {
+        setSettingsOpen(false);
       }
     };
     document.addEventListener("mousedown", handler);
@@ -485,15 +502,31 @@ function AppInner() {
 
       <TopToolbar
         moduleLabel={active.label}
-        settingsOpen={settingsOpen} setSettingsOpen={setSettingsOpen}
-        settingsPinned={settingsPinned} setSettingsPinned={(v) => { setSettingsPinned(v); localStorage.setItem("petra-settings-pinned", JSON.stringify(v)); }}
         rsvpQuickOpen={rsvpQuickOpen} setRsvpQuickOpen={setRsvpQuickOpen}
-        navPosition={navPosition} setNavPosition={handleSetNavPosition}
-        moduleOrder={moduleOrder} setModuleOrder={handleSetModuleOrder}
-        settingsRef={settingsRef} rsvpRef={rsvpRef}
+        onOpenSettings={() => setSettingsOpen(true)}
       />
 
-      <NavCapsule activeId={activeId} setActiveId={handleSetActiveId} sortedModules={sortedModules} />
+      {/* Settings panel — fixed top-right, rendered at App level so click-outside works */}
+      <AnimatePresence>
+        {settingsOpen && (
+          <div ref={settingsRef} className="fixed top-14 right-4 z-[60]">
+            <SettingsPanel
+              onClose={() => setSettingsOpen(false)}
+              pinned={settingsPinned} setPinned={(v) => { setSettingsPinned(v); localStorage.setItem("petra-settings-pinned", JSON.stringify(v)); }}
+              navPosition={navPosition} setNavPosition={handleSetNavPosition}
+              moduleOrder={moduleOrder} setModuleOrder={handleSetModuleOrder}
+              activeModuleId={activeId}
+            />
+          </div>
+        )}
+      </AnimatePresence>
+
+      <NavCapsule
+        activeId={activeId}
+        setActiveId={handleSetActiveId}
+        sortedModules={sortedModules}
+        onOpenSettings={() => setSettingsOpen(true)}
+      />
     </div>
   );
 }
