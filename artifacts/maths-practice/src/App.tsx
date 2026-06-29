@@ -1,11 +1,12 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
-import { motion, AnimatePresence, useAnimation } from "framer-motion";
+import { motion, AnimatePresence, useAnimation, Reorder } from "framer-motion";
+import { createPortal } from "react-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import {
   Hash, BrainCircuit, Lightbulb, ScrollText, Compass,
   Landmark, Mic, Dumbbell, BarChart2, Wallet, Clock,
-  Globe, Layers, Settings, X, Pin, PinOff, Music2,
+  Globe, Layers, Settings, X, Pin, PinOff, Music2, LayoutGrid,
 } from "lucide-react";
 import { RSVPProvider, useRSVP } from "@/contexts/RSVPContext";
 import { HintContext } from "@/contexts/HintContext";
@@ -40,7 +41,6 @@ type ModuleId =
   | "finance" | "history" | "worldhistory" | "sheet" | "skills";
 
 export type NavPosition = "bottom" | "top" | "left" | "right";
-export type ModuleOrder  = "default" | "recent";
 
 const MODULES: {
   id: ModuleId;
@@ -225,7 +225,6 @@ function SettingsRSVPSection({ rowClass, selectClass }: { rowClass: string; sele
 function SettingsPanel({
   onClose, pinned, setPinned,
   navPosition, setNavPosition,
-  moduleOrder, setModuleOrder,
   activeModuleId,
   navAnimOrigin,
   onHeaderPointerDown,
@@ -235,8 +234,6 @@ function SettingsPanel({
   setPinned:           (v: boolean) => void;
   navPosition:         NavPosition;
   setNavPosition:      (p: NavPosition) => void;
-  moduleOrder:         ModuleOrder;
-  setModuleOrder:      (o: ModuleOrder) => void;
   activeModuleId:      ModuleId;
   navAnimOrigin:       NavPosition;
   onHeaderPointerDown: (e: React.PointerEvent) => void;
@@ -313,15 +310,6 @@ function SettingsPanel({
           </div>
         </div>
 
-        {/* Module order */}
-        <div className="flex flex-col gap-2 py-2.5 px-3 rounded-lg opacity-60 hover:opacity-90 transition-opacity">
-          <span className="text-xs font-semibold font-mono text-muted-foreground">Module order</span>
-          <div className="flex gap-1 bg-secondary/50 rounded-lg p-1">
-            <SegOpt value="default" current={moduleOrder} onSet={(v) => setModuleOrder(v as ModuleOrder)} label="Default" />
-            <SegOpt value="recent"  current={moduleOrder} onSet={(v) => setModuleOrder(v as ModuleOrder)} label="Recently used" />
-          </div>
-        </div>
-
         <div className="border-t border-border/40 my-1" />
         <SettingsRSVPSection rowClass={rowClass} selectClass={selectClass} />
       </div>
@@ -372,37 +360,145 @@ function TopToolbar({
   );
 }
 
+// ─── Portal Tooltip ───────────────────────────────────────────────────────────
+
+function NavTooltip({ text, rect, navPosition }: {
+  text:        string;
+  rect:        DOMRect;
+  navPosition: NavPosition;
+}) {
+  const style: React.CSSProperties = (() => {
+    switch (navPosition) {
+      case "bottom": return { position: "fixed", left: rect.left + rect.width / 2, top:    rect.top - 8,              transform: "translateX(-50%) translateY(-100%)", zIndex: 9999, pointerEvents: "none" };
+      case "top":    return { position: "fixed", left: rect.left + rect.width / 2, top:    rect.bottom + 8,           transform: "translateX(-50%)",                  zIndex: 9999, pointerEvents: "none" };
+      case "left":   return { position: "fixed", left: rect.right + 8,             top:    rect.top + rect.height / 2, transform: "translateY(-50%)",                 zIndex: 9999, pointerEvents: "none" };
+      case "right":  return { position: "fixed", right: window.innerWidth - rect.left + 8, top: rect.top + rect.height / 2, transform: "translateY(-50%)",            zIndex: 9999, pointerEvents: "none" };
+    }
+  })();
+
+  return createPortal(
+    <motion.div
+      initial={{ opacity: 0, scale: 0.85 }}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={{ opacity: 0, scale: 0.85 }}
+      transition={{ duration: 0.11 }}
+      style={style}
+      className="px-2.5 py-1 rounded-full bg-background/92 backdrop-blur-xl border border-white/[0.08] shadow-lg shadow-black/50 text-[10px] font-medium text-foreground whitespace-nowrap"
+    >
+      {text}
+    </motion.div>,
+    document.body,
+  );
+}
+
+// ─── Module Manager Panel ─────────────────────────────────────────────────────
+
+function ModuleManagerPanel({
+  orderedIds, hiddenIds, onToggleHidden, navPosition,
+}: {
+  orderedIds:     ModuleId[];
+  hiddenIds:      ModuleId[];
+  onToggleHidden: (id: ModuleId) => void;
+  navPosition:    NavPosition;
+}) {
+  const panelPos: Record<NavPosition, string> = {
+    bottom: "absolute bottom-full right-0 mb-2",
+    top:    "absolute top-full right-0 mt-2",
+    left:   "absolute left-full bottom-0 ml-2",
+    right:  "absolute right-full bottom-0 mr-2",
+  };
+
+  const animY = navPosition === "bottom" ? 8 : navPosition === "top" ? -8 : 0;
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, scale: 0.93, y: animY }}
+      animate={{ opacity: 1, scale: 1,    y: 0 }}
+      exit={{    opacity: 0, scale: 0.93, y: animY }}
+      transition={{ duration: 0.17, ease: [0.16, 1, 0.3, 1] }}
+      className={`${panelPos[navPosition]} bg-background/95 backdrop-blur-2xl border border-white/[0.07] rounded-2xl shadow-2xl shadow-black/60 p-2 z-20`}
+      style={{ minWidth: 190 }}
+    >
+      <div className="flex flex-col gap-0.5">
+        <div className="flex items-center justify-between px-2 pt-1 pb-1.5">
+          <span className="text-[9px] font-mono text-muted-foreground/40 uppercase tracking-wider">All modules</span>
+          <span className="text-[9px] font-mono text-muted-foreground/30">{orderedIds.length} shown</span>
+        </div>
+        {MODULES.map(mod => {
+          const isHidden = hiddenIds.includes(mod.id);
+          return (
+            <button
+              key={mod.id}
+              onClick={() => onToggleHidden(mod.id)}
+              className={`flex items-center gap-2.5 px-2 py-1.5 rounded-lg transition-all duration-150 text-left group ${
+                isHidden
+                  ? "opacity-30 hover:opacity-60"
+                  : "opacity-75 hover:opacity-100 hover:bg-white/[0.04]"
+              }`}
+            >
+              <mod.Icon className="w-3.5 h-3.5 flex-shrink-0" />
+              <span className="text-[10px] font-mono flex-1">{mod.label}</span>
+              <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 transition-colors ${isHidden ? "bg-white/10" : "bg-primary/60"}`} />
+            </button>
+          );
+        })}
+      </div>
+    </motion.div>
+  );
+}
+
 // ─── NavCapsule ───────────────────────────────────────────────────────────────
 
 function NavCapsule({
-  activeId, setActiveId, sortedModules, onOpenSettings, navPosition,
+  activeId, setActiveId,
+  orderedIds, onReorder,
+  hiddenIds, onToggleHidden,
+  onOpenSettings, settingsOpen,
+  navPosition,
 }: {
   activeId:       ModuleId;
   setActiveId:    (id: ModuleId) => void;
-  sortedModules:  typeof MODULES;
+  orderedIds:     ModuleId[];
+  onReorder:      (ids: ModuleId[]) => void;
+  hiddenIds:      ModuleId[];
+  onToggleHidden: (id: ModuleId) => void;
   onOpenSettings: () => void;
+  settingsOpen:   boolean;
   navPosition:    NavPosition;
 }) {
-  const [hovered, setHovered] = useState<string | null>(null);
-  const capsuleRef = useRef<HTMLDivElement>(null);
+  const [hoveredId,    setHoveredId]    = useState<string | null>(null);
+  const [hoveredRect,  setHoveredRect]  = useState<DOMRect | null>(null);
+  const [managerOpen,  setManagerOpen]  = useState(false);
+  const capsuleRef   = useRef<HTMLDivElement>(null);
+  const isDraggingRef = useRef(false);
 
-  // Mouse wheel over the nav bar cycles through modules
+  const isVertical  = navPosition === "left" || navPosition === "right";
+  const visibleMods = orderedIds.map(id => MODULES.find(m => m.id === id)).filter(Boolean) as typeof MODULES;
+
+  // Wheel → cycle visible modules
   useEffect(() => {
     const el = capsuleRef.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       const delta = Math.sign(e.deltaY || e.deltaX);
-      const ids   = sortedModules.map((m) => m.id);
-      const idx   = ids.indexOf(activeId as string);
-      const next  = Math.max(0, Math.min(ids.length - 1, idx + delta));
-      if (next !== idx) setActiveId(ids[next] as ModuleId);
+      const idx   = orderedIds.indexOf(activeId);
+      const next  = Math.max(0, Math.min(orderedIds.length - 1, idx + delta));
+      if (next !== idx) setActiveId(orderedIds[next] as ModuleId);
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, [activeId, sortedModules, setActiveId]);
+  }, [activeId, orderedIds, setActiveId]);
 
-  const isVertical = navPosition === "left" || navPosition === "right";
+  // Close manager on outside click
+  useEffect(() => {
+    if (!managerOpen) return;
+    const h = (e: MouseEvent) => {
+      if (!capsuleRef.current?.contains(e.target as HTMLElement)) setManagerOpen(false);
+    };
+    document.addEventListener("mousedown", h);
+    return () => document.removeEventListener("mousedown", h);
+  }, [managerOpen]);
 
   const posClass: Record<NavPosition, string> = {
     bottom: "bottom-4 left-1/2 -translate-x-1/2",
@@ -411,77 +507,137 @@ function NavCapsule({
     right:  "right-4 top-1/2 -translate-y-1/2",
   };
 
-  const containerClass = isVertical
-    ? `flex flex-col items-center gap-1 px-2 py-3 max-h-[calc(100vh-3rem)] overflow-y-auto bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-2xl shadow-[0_8px_40px_rgba(0,0,0,0.55),0_0_0_1px_rgba(255,255,255,0.03)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`
-    : `flex flex-row items-center gap-1 px-3 py-2 max-w-[calc(100vw-2rem)] overflow-x-auto bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-full shadow-[0_8px_40px_rgba(0,0,0,0.55),0_0_0_1px_rgba(255,255,255,0.03)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`;
+  const capsuleClass = isVertical
+    ? "relative flex flex-col items-center gap-1 px-2 py-3 max-h-[calc(100vh-3rem)] overflow-y-auto bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-2xl shadow-[0_8px_40px_rgba(0,0,0,0.55),0_0_0_1px_rgba(255,255,255,0.03)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+    : "relative flex flex-row items-center gap-1 px-3 py-2 bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-full shadow-[0_8px_40px_rgba(0,0,0,0.55),0_0_0_1px_rgba(255,255,255,0.03)]";
 
-  const labelPos: Record<NavPosition, string> = {
-    bottom: "bottom-full mb-2 left-1/2 -translate-x-1/2",
-    top:    "top-full mt-2 left-1/2 -translate-x-1/2",
-    left:   "left-full ml-2 top-1/2 -translate-y-1/2",
-    right:  "right-full mr-2 top-1/2 -translate-y-1/2",
+  const btnBase = "w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 transition-all duration-200 cursor-grab active:cursor-grabbing";
+  const utilBtn = "w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 transition-all duration-200";
+
+  const onHover = (id: string, e: React.MouseEvent | React.FocusEvent) => {
+    if (isDraggingRef.current) return;
+    setHoveredId(id);
+    setHoveredRect((e.currentTarget as HTMLElement).getBoundingClientRect());
   };
+  const onLeave = () => setHoveredId(null);
 
-  const labelAnim: Record<NavPosition, object> = {
-    bottom: { initial: { opacity: 0, y: 4,  scale: 0.9 }, animate: { opacity: 1, y: 0,  scale: 1 }, exit: { opacity: 0, y: 4,  scale: 0.9 } },
-    top:    { initial: { opacity: 0, y: -4, scale: 0.9 }, animate: { opacity: 1, y: 0,  scale: 1 }, exit: { opacity: 0, y: -4, scale: 0.9 } },
-    left:   { initial: { opacity: 0, x: -4, scale: 0.9 }, animate: { opacity: 1, x: 0,  scale: 1 }, exit: { opacity: 0, x: -4, scale: 0.9 } },
-    right:  { initial: { opacity: 0, x: 4,  scale: 0.9 }, animate: { opacity: 1, x: 0,  scale: 1 }, exit: { opacity: 0, x: 4,  scale: 0.9 } },
-  };
-
-  const btnBase = "w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 transition-all duration-200";
+  const tooltipLabel =
+    hoveredId === "__manager"  ? "Manage modules" :
+    hoveredId === "__settings" ? "Settings" :
+    MODULES.find(m => m.id === hoveredId)?.label ?? "";
 
   return (
     <div className={`fixed z-50 ${posClass[navPosition]}`}>
-      <div ref={capsuleRef} className={containerClass}>
-        {sortedModules.map(({ id, label, Icon }) => (
-          <div
-            key={id}
-            className="relative flex-shrink-0"
-            onMouseEnter={() => setHovered(id)}
-            onMouseLeave={() => setHovered(null)}
-          >
-            <button
-              onClick={() => setActiveId(id)}
-              data-testid={`nav-${id}`}
-              className={`${btnBase} ${
-                activeId === id
-                  ? "bg-primary text-primary-foreground shadow-md shadow-primary/40"
-                  : "text-muted-foreground/50 hover:bg-white/[0.07] hover:text-foreground"
-              }`}
-            >
-              <JiggleIcon Icon={Icon} />
-            </button>
+      <div ref={capsuleRef} className={capsuleClass}>
 
-            {/* Direction-aware label */}
-            <AnimatePresence>
-              {hovered === id && (
-                <motion.div
-                  {...(labelAnim[navPosition] as object)}
-                  transition={{ duration: 0.11 }}
-                  className={`absolute ${labelPos[navPosition]} px-2.5 py-1 rounded-full bg-background/90 backdrop-blur-xl border border-white/[0.06] shadow-lg shadow-black/40 text-[10px] font-medium text-foreground whitespace-nowrap pointer-events-none z-50`}
-                >
-                  {label}
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
-        ))}
+        {/* Module manager floating panel */}
+        <AnimatePresence>
+          {managerOpen && (
+            <ModuleManagerPanel
+              orderedIds={orderedIds}
+              hiddenIds={hiddenIds}
+              onToggleHidden={onToggleHidden}
+              navPosition={navPosition}
+            />
+          )}
+        </AnimatePresence>
+
+        {/* Draggable module icons via framer-motion Reorder */}
+        <Reorder.Group
+          axis={isVertical ? "y" : "x"}
+          values={orderedIds}
+          onReorder={(newOrder) => onReorder(newOrder as ModuleId[])}
+          as="div"
+          style={{
+            display: "flex",
+            flexDirection: isVertical ? "column" : "row",
+            alignItems: "center",
+            gap: 4,
+            listStyle: "none",
+            padding: 0,
+            margin: 0,
+          }}
+        >
+          {visibleMods.map(({ id, label, Icon }) => (
+            <Reorder.Item
+              key={id}
+              value={id}
+              as="div"
+              style={{ flexShrink: 0, position: "relative" }}
+              whileDrag={{ scale: 1.14, zIndex: 999, boxShadow: "0 12px 40px rgba(0,0,0,0.55)", borderRadius: 12 }}
+              onDragStart={() => { isDraggingRef.current = true; setHoveredId(null); }}
+              onDragEnd={() => setTimeout(() => { isDraggingRef.current = false; }, 60)}
+              onMouseEnter={(e) => onHover(id, e)}
+              onMouseLeave={onLeave}
+            >
+              <button
+                onClick={() => { if (!isDraggingRef.current) setActiveId(id as ModuleId); }}
+                data-testid={`nav-${id}`}
+                className={`${btnBase} ${
+                  activeId === id
+                    ? "bg-primary text-primary-foreground shadow-md shadow-primary/40"
+                    : "text-muted-foreground/50 hover:bg-white/[0.07] hover:text-foreground"
+                }`}
+              >
+                <JiggleIcon Icon={Icon} />
+              </button>
+            </Reorder.Item>
+          ))}
+        </Reorder.Group>
 
         {/* Divider */}
         <div className={isVertical ? "h-px w-5 bg-white/10 my-0.5 flex-shrink-0" : "w-px h-5 bg-white/10 mx-0.5 flex-shrink-0"} />
 
+        {/* Module manager toggle */}
+        <div
+          className="flex-shrink-0"
+          onMouseEnter={(e) => onHover("__manager", e)}
+          onMouseLeave={onLeave}
+        >
+          <button
+            onClick={() => setManagerOpen(v => !v)}
+            aria-label="Manage modules"
+            className={`${utilBtn} ${
+              managerOpen
+                ? "bg-white/[0.1] text-foreground"
+                : "text-muted-foreground/50 hover:bg-white/[0.07] hover:text-foreground"
+            }`}
+          >
+            <JiggleIcon Icon={LayoutGrid} />
+          </button>
+        </div>
+
         {/* Settings gear */}
-        <div className="relative flex-shrink-0">
+        <div
+          className="flex-shrink-0"
+          onMouseEnter={(e) => onHover("__settings", e)}
+          onMouseLeave={onLeave}
+        >
           <button
             onClick={onOpenSettings}
-            title="Settings"
-            className={`${btnBase} text-muted-foreground/50 hover:bg-white/[0.07] hover:text-foreground`}
+            aria-label="Settings"
+            className={`${utilBtn} ${
+              settingsOpen
+                ? "bg-white/[0.1] text-foreground"
+                : "text-muted-foreground/50 hover:bg-white/[0.07] hover:text-foreground"
+            }`}
           >
             <JiggleIcon Icon={Settings} />
           </button>
         </div>
       </div>
+
+      {/* Portal-rendered tooltip — never clipped by nav overflow */}
+      <AnimatePresence>
+        {hoveredId && hoveredRect && tooltipLabel && (
+          <NavTooltip
+            key={hoveredId}
+            text={tooltipLabel}
+            rect={hoveredRect}
+            navPosition={navPosition}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }
@@ -493,7 +649,12 @@ const queryClient = new QueryClient();
 function AppInner() {
   const [activeId,       setActiveId]       = useState<ModuleId>("maths");
   const [navPosition,    setNavPosition]    = useState<NavPosition>(() => loadLS("petra-nav-position", "bottom"));
-  const [moduleOrder,    setModuleOrder]    = useState<ModuleOrder>(() => loadLS("petra-module-order", "default"));
+  const [orderedIds,     setOrderedIds]     = useState<ModuleId[]>(() => {
+    const saved = loadLS<ModuleId[] | null>("petra-ordered-ids", null);
+    if (Array.isArray(saved) && saved.length > 0) return saved;
+    return MODULES.map(m => m.id);
+  });
+  const [hiddenIds,      setHiddenIds]      = useState<ModuleId[]>(() => loadLS("petra-hidden-ids", []));
   const [settingsOpen,   setSettingsOpen]   = useState(false);
   const [settingsPinned, setSettingsPinned] = useState(() => loadLS("petra-settings-pinned", false));
   const [settingsPos,    setSettingsPos]    = useState<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -512,21 +673,40 @@ function AppInner() {
 
   const active = MODULES.find((m) => m.id === activeId)!;
 
-  // Persist nav / order
+  // Persist nav position
   const handleSetNavPosition = (p: NavPosition) => {
     setNavPosition(p);
     localStorage.setItem("petra-nav-position", JSON.stringify(p));
   };
-  const handleSetModuleOrder = (o: ModuleOrder) => {
-    setModuleOrder(o);
-    localStorage.setItem("petra-module-order", JSON.stringify(o));
-  };
 
-  const sortedModules = useMemo(() => {
-    if (moduleOrder === "default") return MODULES;
-    const ts = JSON.parse(localStorage.getItem(SKILLS_STORAGE_KEY) ?? "{}") as Record<string, number>;
-    return [...MODULES].sort((a, b) => (ts[b.id] ?? 0) - (ts[a.id] ?? 0));
-  }, [moduleOrder, activeId]);
+  // Persist reordered IDs (visible modules in drag order)
+  const handleReorder = useCallback((ids: ModuleId[]) => {
+    setOrderedIds(ids);
+    localStorage.setItem("petra-ordered-ids", JSON.stringify(ids));
+  }, []);
+
+  // Toggle a module's hidden/shown state
+  const handleToggleHidden = useCallback((id: ModuleId) => {
+    setHiddenIds(prev => {
+      const isHidden = prev.includes(id);
+      const nextHidden = isHidden ? prev.filter(h => h !== id) : [...prev, id];
+      localStorage.setItem("petra-hidden-ids", JSON.stringify(nextHidden));
+      setOrderedIds(cur => {
+        if (isHidden) {
+          // Showing: append if missing
+          const n = cur.includes(id) ? cur : [...cur, id];
+          localStorage.setItem("petra-ordered-ids", JSON.stringify(n));
+          return n;
+        } else {
+          // Hiding: remove from visible order
+          const n = cur.filter(oid => oid !== id);
+          localStorage.setItem("petra-ordered-ids", JSON.stringify(n));
+          return n;
+        }
+      });
+      return nextHidden;
+    });
+  }, []);
 
   useEffect(() => {
     const stored = JSON.parse(localStorage.getItem(SKILLS_STORAGE_KEY) ?? "{}") as Record<string, number>;
@@ -691,8 +871,6 @@ function AppInner() {
               setPinned={(v) => { setSettingsPinned(v); localStorage.setItem("petra-settings-pinned", JSON.stringify(v)); }}
               navPosition={navPosition}
               setNavPosition={handleSetNavPosition}
-              moduleOrder={moduleOrder}
-              setModuleOrder={handleSetModuleOrder}
               activeModuleId={activeId}
               navAnimOrigin={navPosition}
               onHeaderPointerDown={handleSettingsHeaderPointerDown}
@@ -704,8 +882,12 @@ function AppInner() {
       <NavCapsule
         activeId={activeId}
         setActiveId={handleSetActiveId}
-        sortedModules={sortedModules}
+        orderedIds={orderedIds}
+        onReorder={handleReorder}
+        hiddenIds={hiddenIds}
+        onToggleHidden={handleToggleHidden}
         onOpenSettings={toggleSettings}
+        settingsOpen={settingsOpen}
         navPosition={navPosition}
       />
     </div>

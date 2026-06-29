@@ -1,0 +1,67 @@
+Update the bottom navigation, settings panel, module manager, module organisation, and tooltip system.
+
+Core settings behaviour:
+
+* The existing settings icon inside the bottom navigation capsule must act as a toggle.
+* If the settings panel is closed, clicking the settings icon opens it.
+* If the settings panel is open, clicking the settings icon closes it.
+* Do not create a second settings button.
+* Preserve the existing pinned/unpinned behaviour.
+* The pinned state should only control whether the settings panel stays open when the user interacts elsewhere.
+* The settings icon click should always invert the current open/closed state.
+
+Vertical module manager:
+
+* Starting from the current settings icon position inside the bottom navigation capsule, create a vertical rounded capsule that expands upward when activated.
+* The vertical capsule should contain module/app icons.
+* These icons represent modules that are hidden, deleted, not currently selected, inactive, or planned for future release.
+* The vertical capsule must match the current UI style: dark glassmorphism, rounded edges, subtle border, muted icons, purple active highlight, smooth animation.
+* The expansion must not break or resize the existing bottom navigation capsule.
+* On mobile, the vertical capsule must stay within the viewport and remain easy to tap.
+* Clicking outside the module manager should close it unless the settings panel is pinned.
+
+Drag-and-drop module organisation:
+
+* Users must be able to press, hold, and drag module icons to reorder them.
+* Dragging must work on mobile touch screens and desktop pointer devices.
+* The selected module should visually lift above the UI with subtle scale/shadow feedback.
+* Other modules should smoothly shift to show the drop position.
+* Do not accidentally open a module while the user is dragging it.
+* The new module order must be saved and restored after refresh.
+
+Module folders:
+
+* Users must be able to group modules into folders.
+* A folder should behave like a module icon in the nav/module manager.
+* Dropping one module onto another should create a folder containing both modules.
+* Users must be able to open a folder and see the modules inside.
+* Users must be able to drag modules into folders, out of folders, and reorder modules inside folders.
+* Folder names should be editable.
+* Folder structure and module order must be saved and restored after refresh.
+* The interaction should feel similar to mobile app home-screen organisation.
+
+Tooltip/module-name capsule:
+
+* The hover/tap tooltip that shows the module or icon name as a small capsule is still not working reliably and must be fixed.
+* Every module icon in the bottom nav, vertical module manager, and folders must support a small capsule tooltip showing the module name.
+* On desktop, the tooltip should appear on hover and keyboard focus.
+* On mobile, the tooltip should appear on long-press or controlled tap without opening the module accidentally.
+* The tooltip should be positioned close to the icon, preferably above it when space allows.
+* The tooltip must stay within the viewport and must not be clipped by parent containers.
+* The tooltip must appear above all nav panels, settings panels, folders, and module capsules.
+* Use a high z-index or portal rendering if necessary.
+* The tooltip should match the app style: dark capsule, subtle border, soft blur, small text, muted glow, smooth fade/scale animation.
+* The tooltip should disappear when the pointer leaves, focus is lost, the user taps elsewhere, or dragging begins.
+
+Implementation constraints:
+
+* Reuse existing state where possible.
+* Add minimal new state only where necessary, such as isSettingsOpen, isSettingsPinned, isModuleManagerOpen, moduleOrder, moduleFolders, and activeTooltip.
+* Do not rewrite unrelated components.
+* Do not change the activity log layout.
+* Do not change existing module icons unless required for the new organisation system.
+* Keep the code clean, readable, and consistent with the existing project structure.
+* Prioritise mobile reliability, because the app is being used heavily on a phone.
+
+Expected result:
+The settings icon becomes a reliable open/close toggle, the same area can expand into a vertical module manager, modules can be reordered and grouped into folders, and every module/icon has a working small capsule label tooltip.
