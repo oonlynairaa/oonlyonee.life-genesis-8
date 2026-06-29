@@ -1,0 +1,50 @@
+Add drag targets for deleting and grouping modules.
+
+When a module is picked up from the navigation bar, the entire nav bar should shift upward slightly to reveal two large action capsules underneath it:
+
+1. Red Bin capsule
+2. Blue Folder capsule
+
+These should appear only while a module is being dragged.
+
+Red Bin capsule behaviour:
+
+* The red Bin capsule removes the dragged module from the navigation bar.
+* It does not delete the module from the application permanently.
+* After being removed from the nav bar, the module should return to the main Application / Modules capsule where unused modules are stored.
+* In the Application / Modules capsule:
+    * modules currently active in the nav bar should appear greyed out or disabled
+    * modules not currently in the nav bar should appear available
+    * modules removed via the Bin capsule should become available again
+
+Blue Folder capsule behaviour:
+
+* The blue Folder capsule allows dragged modules to be grouped into a folder.
+* Dropping a module onto the Folder capsule should add that module into a folder container.
+* Modules inside a folder must remain separate modules.
+* Do not merge their functionality.
+* Do not combine their state.
+* Do not rewrite them as one module.
+* The folder is only a navigation grouping container.
+
+Folder categorisation:
+
+* When modules are dropped into the Folder capsule, the system should allow the folder to be categorised or named.
+* If a folder name/category is assigned, show that folder in the nav bar using the chosen name.
+* If no name/category is assigned, automatically place the folder at the far end of the nav bar after the normal modules.
+* The folder should display as a capsule/icon in the nav bar.
+* Opening the folder should show the separate modules inside it as individual selectable items.
+
+Drag UI behaviour:
+
+* When a module is picked up, the floating glass capsule preview should remain active.
+* The nav bar should smoothly move upward to reveal the Bin and Folder capsules below it.
+* The Bin capsule should use red glow/border styling.
+* The Folder capsule should use blue glow/border styling.
+* When hovering/dragging over either capsule, that capsule should enlarge slightly and glow to confirm it is an active drop target.
+* On drop, perform the correct action with a smooth animation.
+
+Important:
+Deleting from the nav bar is not permanent deletion. It only removes the module shortcut from the nav bar and makes the module available again inside the Application / Modules capsule.
+
+Folders are only navigation containers. Modules inside folders must remain independent and must not be combined into one module.

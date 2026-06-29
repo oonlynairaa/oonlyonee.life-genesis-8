@@ -7,6 +7,7 @@ import {
   Hash, BrainCircuit, Lightbulb, ScrollText, Compass,
   Landmark, Mic, Dumbbell, BarChart2, Wallet, Clock,
   Globe, Layers, Settings, X, Pin, PinOff, Music2, LayoutGrid,
+  Folder, FolderOpen, Trash2,
 } from "lucide-react";
 import { RSVPProvider, useRSVP } from "@/contexts/RSVPContext";
 import { HintContext } from "@/contexts/HintContext";
@@ -39,6 +40,8 @@ type ModuleId =
   | "spider" | "maths" | "music" | "memory" | "logic" | "news"
   | "geography" | "politics" | "transcription" | "exercise"
   | "finance" | "history" | "worldhistory" | "sheet" | "skills";
+
+type FolderDef = { id: string; name: string; moduleIds: ModuleId[] };
 
 export type NavPosition = "bottom" | "top" | "left" | "right";
 
@@ -485,12 +488,13 @@ function NavHoldTooltip({ label, phase, rect, navPosition }: {
 // ─── Module Manager Panel ─────────────────────────────────────────────────────
 
 function ModuleManagerPanel({
-  orderedIds, hiddenIds, onToggleHidden, navPosition,
+  orderedIds, hiddenIds, onToggleHidden, navPosition, folders,
 }: {
-  orderedIds:     ModuleId[];
+  orderedIds:     string[];
   hiddenIds:      ModuleId[];
   onToggleHidden: (id: ModuleId) => void;
   navPosition:    NavPosition;
+  folders:        FolderDef[];
 }) {
   const panelPos: Record<NavPosition, string> = {
     bottom: "absolute bottom-full right-0 mb-2",
@@ -498,8 +502,13 @@ function ModuleManagerPanel({
     left:   "absolute left-full bottom-0 ml-2",
     right:  "absolute right-full bottom-0 mr-2",
   };
-
   const animY = navPosition === "bottom" ? 8 : navPosition === "top" ? -8 : 0;
+  const folderModIds = useMemo(() => new Set(folders.flatMap(f => f.moduleIds)), [folders]);
+  const navStandaloneIds = useMemo(
+    () => new Set(orderedIds.filter(id => !id.startsWith("folder-"))),
+    [orderedIds],
+  );
+  const shownCount = navStandaloneIds.size;
 
   return (
     <motion.div
@@ -508,29 +517,129 @@ function ModuleManagerPanel({
       exit={{    opacity: 0, scale: 0.93, y: animY }}
       transition={{ duration: 0.17, ease: [0.16, 1, 0.3, 1] }}
       className={`${panelPos[navPosition]} bg-background/95 backdrop-blur-2xl border border-white/[0.07] rounded-2xl shadow-2xl shadow-black/60 p-2 z-20`}
-      style={{ minWidth: 190 }}
+      style={{ minWidth: 196 }}
     >
       <div className="flex flex-col gap-0.5">
         <div className="flex items-center justify-between px-2 pt-1 pb-1.5">
           <span className="text-[9px] font-mono text-muted-foreground/40 uppercase tracking-wider">All modules</span>
-          <span className="text-[9px] font-mono text-muted-foreground/30">{orderedIds.length} shown</span>
+          <span className="text-[9px] font-mono text-muted-foreground/30">{shownCount} in nav</span>
         </div>
         {MODULES.map(mod => {
-          const isHidden = hiddenIds.includes(mod.id);
+          const isHidden   = hiddenIds.includes(mod.id);
+          const isInFolder = folderModIds.has(mod.id);
           return (
             <button
               key={mod.id}
-              onClick={() => onToggleHidden(mod.id)}
+              onClick={() => !isInFolder && onToggleHidden(mod.id)}
               className={`flex items-center gap-2.5 px-2 py-1.5 rounded-lg transition-all duration-150 text-left group ${
-                isHidden
-                  ? "opacity-30 hover:opacity-60"
-                  : "opacity-75 hover:opacity-100 hover:bg-white/[0.04]"
+                isInFolder
+                  ? "opacity-35 cursor-default"
+                  : isHidden
+                    ? "opacity-30 hover:opacity-60"
+                    : "opacity-75 hover:opacity-100 hover:bg-white/[0.04]"
               }`}
             >
               <mod.Icon className="w-3.5 h-3.5 flex-shrink-0" />
               <span className="text-[10px] font-mono flex-1">{mod.label}</span>
-              <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 transition-colors ${isHidden ? "bg-white/10" : "bg-primary/60"}`} />
+              {isInFolder
+                ? <FolderOpen className="w-3 h-3 text-blue-400/50 flex-shrink-0" />
+                : <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 transition-colors ${isHidden ? "bg-white/10" : "bg-primary/60"}`} />
+              }
             </button>
+          );
+        })}
+      </div>
+    </motion.div>
+  );
+}
+
+// ─── Folder Popup ─────────────────────────────────────────────────────────────
+
+function FolderPopup({
+  folder, anchorRect, navPosition, activeId,
+  onSelectModule, onRename, onRemoveModule,
+}: {
+  folder:         FolderDef;
+  anchorRect:     DOMRect;
+  navPosition:    NavPosition;
+  activeId:       ModuleId;
+  onSelectModule: (id: ModuleId) => void;
+  onRename:       (name: string) => void;
+  onRemoveModule: (id: ModuleId) => void;
+}) {
+  const [nameVal, setNameVal] = useState(folder.name);
+
+  // Keep nameVal in sync if folder is renamed externally
+  useEffect(() => { setNameVal(folder.name); }, [folder.name]);
+
+  const style: React.CSSProperties = (() => {
+    const GAP = 10;
+    switch (navPosition) {
+      case "bottom": return { position: "fixed", left: anchorRect.left + anchorRect.width / 2, top:    anchorRect.top - GAP,  transform: "translateX(-50%) translateY(-100%)", zIndex: 9999, pointerEvents: "auto" };
+      case "top":    return { position: "fixed", left: anchorRect.left + anchorRect.width / 2, top:    anchorRect.bottom + GAP, transform: "translateX(-50%)",                  zIndex: 9999, pointerEvents: "auto" };
+      case "left":   return { position: "fixed", left: anchorRect.right + GAP,                 top:    anchorRect.top + anchorRect.height / 2, transform: "translateY(-50%)",   zIndex: 9999, pointerEvents: "auto" };
+      case "right":  return { position: "fixed", right: window.innerWidth - anchorRect.left + GAP, top: anchorRect.top + anchorRect.height / 2, transform: "translateY(-50%)",  zIndex: 9999, pointerEvents: "auto" };
+    }
+  })();
+
+  const motionDir = (() => {
+    switch (navPosition) {
+      case "bottom": return { y:  8 };
+      case "top":    return { y: -8 };
+      case "left":   return { x: -8 };
+      case "right":  return { x:  8 };
+    }
+  })();
+
+  return (
+    <motion.div
+      data-folder-popup=""
+      style={style}
+      initial={{ opacity: 0, scale: 0.92, ...motionDir }}
+      animate={{ opacity: 1, scale: 1,    x: 0, y: 0 }}
+      exit={{    opacity: 0, scale: 0.92, ...motionDir }}
+      transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
+      className="w-52 bg-background/96 backdrop-blur-2xl border border-white/[0.08] rounded-2xl shadow-2xl shadow-black/60 p-2"
+    >
+      {/* Folder name input */}
+      <div className="px-2 pt-2 pb-1.5">
+        <input
+          value={nameVal}
+          onChange={e => setNameVal(e.target.value)}
+          onBlur={() => onRename(nameVal.trim())}
+          onKeyDown={e => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
+          placeholder="Folder name…"
+          className="w-full bg-transparent text-[11px] font-mono text-foreground/80 placeholder-muted-foreground/30 outline-none border-b border-white/[0.08] pb-1.5 focus:border-primary/40 transition-colors"
+        />
+      </div>
+
+      {/* Modules inside the folder */}
+      <div className="flex flex-col gap-0.5 mt-1">
+        {folder.moduleIds.length === 0 && (
+          <p className="text-[9px] font-mono text-muted-foreground/30 px-2 pb-1.5">Empty folder</p>
+        )}
+        {folder.moduleIds.map(modId => {
+          const mod = MODULES.find(m => m.id === modId);
+          if (!mod) return null;
+          return (
+            <div key={modId} className="flex items-center gap-2 px-2 py-1.5 rounded-lg group hover:bg-white/[0.04] transition-all duration-150">
+              <button
+                onClick={() => onSelectModule(modId)}
+                className={`flex items-center gap-2 flex-1 text-left transition-colors duration-150 ${
+                  activeId === modId ? "text-primary" : "text-muted-foreground/60 hover:text-foreground"
+                }`}
+              >
+                <mod.Icon className="w-3.5 h-3.5 flex-shrink-0" />
+                <span className="text-[10px] font-mono">{mod.label}</span>
+              </button>
+              <button
+                onClick={() => onRemoveModule(modId)}
+                title="Remove from folder"
+                className="opacity-0 group-hover:opacity-100 text-muted-foreground/30 hover:text-muted-foreground transition-all duration-150"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
           );
         })}
       </div>
@@ -546,27 +655,38 @@ function NavCapsule({
   hiddenIds, onToggleHidden,
   onOpenSettings, settingsOpen,
   navPosition,
+  folders, onDropBin, onDropFolder, onRenameFolder, onRemoveFromFolder,
 }: {
-  activeId:       ModuleId;
-  setActiveId:    (id: ModuleId) => void;
-  orderedIds:     ModuleId[];
-  onReorder:      (ids: ModuleId[]) => void;
-  hiddenIds:      ModuleId[];
-  onToggleHidden: (id: ModuleId) => void;
-  onOpenSettings: () => void;
-  settingsOpen:   boolean;
-  navPosition:    NavPosition;
+  activeId:           ModuleId;
+  setActiveId:        (id: ModuleId) => void;
+  orderedIds:         string[];
+  onReorder:          (ids: string[]) => void;
+  hiddenIds:          ModuleId[];
+  onToggleHidden:     (id: ModuleId) => void;
+  onOpenSettings:     () => void;
+  settingsOpen:       boolean;
+  navPosition:        NavPosition;
+  folders:            FolderDef[];
+  onDropBin:          (id: ModuleId) => void;
+  onDropFolder:       (id: ModuleId) => void;
+  onRenameFolder:     (folderId: string, name: string) => void;
+  onRemoveFromFolder: (folderId: string, modId: ModuleId) => void;
 }) {
-  const [hoveredId,   setHoveredId]   = useState<string | null>(null);
-  const [hoveredRect, setHoveredRect] = useState<DOMRect | null>(null);
-  const [managerOpen, setManagerOpen] = useState(false);
-  // id of the single item whose drag is currently unlocked (400ms hold)
-  const [draggableId, setDraggableId] = useState<string | null>(null);
+  const [hoveredId,      setHoveredId]      = useState<string | null>(null);
+  const [hoveredRect,    setHoveredRect]    = useState<DOMRect | null>(null);
+  const [managerOpen,    setManagerOpen]    = useState(false);
+  const [draggableId,    setDraggableId]    = useState<string | null>(null);
+  const [isDragging,     setIsDragging]     = useState(false);
+  const [overTarget,     setOverTarget]     = useState<"bin" | "folder" | null>(null);
+  const [openFolderId,   setOpenFolderId]   = useState<string | null>(null);
+  const [folderAnchor,   setFolderAnchor]   = useState<DOMRect | null>(null);
+
   const capsuleRef    = useRef<HTMLDivElement>(null);
+  const binRef        = useRef<HTMLDivElement>(null);
+  const folderDropRef = useRef<HTMLDivElement>(null);
   const isDraggingRef = useRef(false);
   const holdTimerRef  = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Start a 400ms hold — after which this item becomes draggable
   const startHold = useCallback((id: string) => {
     if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
     holdTimerRef.current = setTimeout(() => {
@@ -576,28 +696,58 @@ function NavCapsule({
     }, 400);
   }, []);
 
-  // Cancel hold without clearing draggableId (drag already started stays active)
   const cancelHold = useCallback(() => {
     if (holdTimerRef.current) { clearTimeout(holdTimerRef.current); holdTimerRef.current = null; }
   }, []);
 
-  const isVertical  = navPosition === "left" || navPosition === "right";
-  const visibleMods = orderedIds.map(id => MODULES.find(m => m.id === id)).filter(Boolean) as typeof MODULES;
+  const isVertical = navPosition === "left" || navPosition === "right";
 
-  // Wheel → cycle visible modules
+  // Build ordered nav items: module items + folder icons
+  type NavItem =
+    | { type: "module"; id: ModuleId; Icon: React.ComponentType<{ className?: string }>; label: string }
+    | { type: "folder"; id: string; folder: FolderDef };
+
+  const navItems = useMemo<NavItem[]>(() => {
+    return orderedIds.map(id => {
+      const mod = MODULES.find(m => m.id === id);
+      if (mod && !hiddenIds.includes(mod.id)) return { type: "module" as const, id: mod.id, Icon: mod.Icon, label: mod.label };
+      const folder = folders.find(f => f.id === id);
+      if (folder) return { type: "folder" as const, id: folder.id, folder };
+      return null;
+    }).filter(Boolean) as NavItem[];
+  }, [orderedIds, hiddenIds, folders]);
+
+  // Track pointer during active drag — update overTarget for hover glow
+  useEffect(() => {
+    if (!isDragging) { setOverTarget(null); return; }
+    const onMove = (e: PointerEvent) => {
+      const { clientX: x, clientY: y } = e;
+      const inR = (r: DOMRect) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+      const bR = binRef.current?.getBoundingClientRect();
+      const fR = folderDropRef.current?.getBoundingClientRect();
+      if (bR && inR(bR)) setOverTarget("bin");
+      else if (fR && inR(fR)) setOverTarget("folder");
+      else setOverTarget(null);
+    };
+    document.addEventListener("pointermove", onMove, { passive: true });
+    return () => document.removeEventListener("pointermove", onMove);
+  }, [isDragging]);
+
+  // Wheel → cycle modules
   useEffect(() => {
     const el = capsuleRef.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       const delta = Math.sign(e.deltaY || e.deltaX);
-      const idx   = orderedIds.indexOf(activeId);
-      const next  = Math.max(0, Math.min(orderedIds.length - 1, idx + delta));
-      if (next !== idx) setActiveId(orderedIds[next] as ModuleId);
+      const mods  = navItems.filter(n => n.type === "module").map(n => n.id as ModuleId);
+      const idx   = mods.indexOf(activeId);
+      const next  = Math.max(0, Math.min(mods.length - 1, idx + delta));
+      if (next !== idx) setActiveId(mods[next]);
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, [activeId, orderedIds, setActiveId]);
+  }, [activeId, navItems, setActiveId]);
 
   // Close manager on outside click
   useEffect(() => {
@@ -608,6 +758,17 @@ function NavCapsule({
     document.addEventListener("mousedown", h);
     return () => document.removeEventListener("mousedown", h);
   }, [managerOpen]);
+
+  // Close folder popup on outside click
+  useEffect(() => {
+    if (!openFolderId) return;
+    const h = (e: MouseEvent) => {
+      const t = e.target as HTMLElement;
+      if (!t.closest("[data-folder-popup]") && !t.closest("[data-folder-btn]")) setOpenFolderId(null);
+    };
+    document.addEventListener("mousedown", h, { capture: true });
+    return () => document.removeEventListener("mousedown", h, { capture: true });
+  }, [openFolderId]);
 
   const posClass: Record<NavPosition, string> = {
     bottom: "bottom-4 left-1/2 -translate-x-1/2",
@@ -633,11 +794,83 @@ function NavCapsule({
   const tooltipLabel =
     hoveredId === "__manager"  ? "Manage modules" :
     hoveredId === "__settings" ? "Settings" :
+    hoveredId?.startsWith("folder-") ? (folders.find(f => f.id === hoveredId)?.name || "Folder") :
     MODULES.find(m => m.id === hoveredId)?.label ?? "";
+
+  // Where drag-reveal capsules appear (relative to nav capsule div)
+  const dragTargetStyle: Record<NavPosition, React.CSSProperties> = {
+    bottom: { position: "absolute", bottom: "calc(100% + 14px)", left: "50%", transform: "translateX(-50%)", display: "flex", flexDirection: "row",    gap: 10 },
+    top:    { position: "absolute", top:    "calc(100% + 14px)", left: "50%", transform: "translateX(-50%)", display: "flex", flexDirection: "row",    gap: 10 },
+    left:   { position: "absolute", left:   "calc(100% + 14px)", top:  "50%", transform: "translateY(-50%)", display: "flex", flexDirection: "column", gap: 10 },
+    right:  { position: "absolute", right:  "calc(100% + 14px)", top:  "50%", transform: "translateY(-50%)", display: "flex", flexDirection: "column", gap: 10 },
+  };
+
+  const dragInitDir: Record<NavPosition, { x?: number; y?: number }> = {
+    bottom: { y: 10 }, top: { y: -10 }, left: { x: -10 }, right: { x: 10 },
+  };
+
+  // Subtle nav shift toward centre when drag is active
+  const navShift: Record<NavPosition, { x?: number; y?: number }> = {
+    bottom: { y: -7 }, top: { y: 7 }, left: { x: 7 }, right: { x: -7 },
+  };
+
+  const inRect = (x: number, y: number, r: DOMRect) =>
+    x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
 
   return (
     <div className={`fixed z-50 ${posClass[navPosition]}`}>
-      <div ref={capsuleRef} className={capsuleClass}>
+
+      {/* ── Nav capsule (shifts slightly when dragging) ── */}
+      <motion.div
+        ref={capsuleRef}
+        animate={isDragging ? navShift[navPosition] : { x: 0, y: 0 }}
+        transition={{ type: "spring", stiffness: 380, damping: 28 }}
+        className={capsuleClass}
+      >
+        {/* Drag-reveal targets — absolutely positioned above/beside nav */}
+        <AnimatePresence>
+          {isDragging && (
+            <motion.div
+              style={dragTargetStyle[navPosition]}
+              initial={{ opacity: 0, scale: 0.86, ...dragInitDir[navPosition] }}
+              animate={{ opacity: 1, scale: 1,    x: 0, y: 0 }}
+              exit={{    opacity: 0, scale: 0.86, ...dragInitDir[navPosition] }}
+              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+            >
+              {/* Bin — removes from nav */}
+              <motion.div
+                ref={binRef}
+                animate={{ scale: overTarget === "bin" ? 1.1 : 1 }}
+                transition={{ type: "spring", stiffness: 400, damping: 22 }}
+                className={`flex items-center gap-2 px-4 py-2.5 rounded-full select-none transition-colors duration-150 whitespace-nowrap ${
+                  overTarget === "bin"
+                    ? "bg-red-500/20  border-2 border-red-400/80  shadow-[0_0_22px_6px_rgba(239,68,68,0.35)]"
+                    : "bg-red-500/8   border   border-red-400/35  shadow-[0_0_8px_2px_rgba(239,68,68,0.12)]"
+                }`}
+              >
+                <Trash2 className={`w-3.5 h-3.5 flex-shrink-0 transition-colors duration-150 ${overTarget === "bin" ? "text-red-300" : "text-red-400/60"}`} />
+                <span className={`text-[11px] font-mono font-medium transition-colors duration-150 ${overTarget === "bin" ? "text-red-200" : "text-red-400/55"}`}>Remove</span>
+              </motion.div>
+
+              {/* Folder — groups into folder */}
+              <motion.div
+                ref={folderDropRef}
+                animate={{ scale: overTarget === "folder" ? 1.1 : 1 }}
+                transition={{ type: "spring", stiffness: 400, damping: 22 }}
+                className={`flex items-center gap-2 px-4 py-2.5 rounded-full select-none transition-colors duration-150 whitespace-nowrap ${
+                  overTarget === "folder"
+                    ? "bg-blue-500/20  border-2 border-blue-400/80  shadow-[0_0_22px_6px_rgba(59,130,246,0.35)]"
+                    : "bg-blue-500/8   border   border-blue-400/35  shadow-[0_0_8px_2px_rgba(59,130,246,0.12)]"
+                }`}
+              >
+                <Folder className={`w-3.5 h-3.5 flex-shrink-0 transition-colors duration-150 ${overTarget === "folder" ? "text-blue-300" : "text-blue-400/60"}`} />
+                <span className={`text-[11px] font-mono font-medium transition-colors duration-150 ${overTarget === "folder" ? "text-blue-200" : "text-blue-400/55"}`}>
+                  {folders.length > 0 ? "Add to folder" : "New folder"}
+                </span>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Module manager floating panel */}
         <AnimatePresence>
@@ -647,15 +880,16 @@ function NavCapsule({
               hiddenIds={hiddenIds}
               onToggleHidden={onToggleHidden}
               navPosition={navPosition}
+              folders={folders}
             />
           )}
         </AnimatePresence>
 
-        {/* Module icons — scrollable strip; hold 400ms then drag to reorder */}
+        {/* Scrollable module + folder icons — hold 400ms, then drag to reorder */}
         <Reorder.Group
           axis={isVertical ? "y" : "x"}
           values={orderedIds}
-          onReorder={(newOrder) => onReorder(newOrder as ModuleId[])}
+          onReorder={(newOrder) => onReorder(newOrder as string[])}
           as="div"
           style={{
             display: "flex",
@@ -665,7 +899,6 @@ function NavCapsule({
             listStyle: "none",
             padding: 0,
             margin: 0,
-            // Scrollable so swipes don't accidentally reorder when nav is long
             overflowX: isVertical ? undefined : "auto",
             overflowY: isVertical ? "auto" : undefined,
             maxWidth:  isVertical ? undefined : "calc(100vw - 7rem)",
@@ -673,31 +906,92 @@ function NavCapsule({
             scrollbarWidth: "none",
           }}
         >
-          {visibleMods.map(({ id, Icon }) => {
-            const isActive    = activeId === id;
-            const isDraggable = draggableId === id;
+          {navItems.map(item => {
+            const isDraggable = draggableId === item.id;
             const dragAxis    = isVertical ? "y" as const : "x" as const;
+
+            // ── Folder item ──────────────────────────────────────────────────
+            if (item.type === "folder") {
+              const { folder } = item;
+              return (
+                <Reorder.Item
+                  key={item.id}
+                  value={item.id}
+                  as="div"
+                  drag={isDraggable ? dragAxis : false}
+                  style={{ flexShrink: 0, position: "relative", touchAction: isDraggable ? "none" : (isVertical ? "pan-y" : "pan-x") }}
+                  whileDrag={{ scale: 1.15, zIndex: 999, boxShadow: "0 12px 40px rgba(0,0,0,0.55)", borderRadius: 12 }}
+                  onDragStart={() => { isDraggingRef.current = true; setIsDragging(true); }}
+                  onDragEnd={() => {
+                    setIsDragging(false);
+                    setTimeout(() => { isDraggingRef.current = false; }, 60);
+                    setDraggableId(null);
+                    setOverTarget(null);
+                  }}
+                  onMouseEnter={e => { if (!isDraggingRef.current) { setHoveredId(item.id); setHoveredRect((e.currentTarget as HTMLElement).getBoundingClientRect()); } }}
+                  onMouseLeave={onLeave}
+                >
+                  <button
+                    data-folder-btn=""
+                    onClick={e => {
+                      if (isDraggingRef.current) return;
+                      const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                      setOpenFolderId(v => v === item.id ? null : item.id);
+                      setFolderAnchor(rect);
+                    }}
+                    onPointerDown={() => startHold(item.id)}
+                    onPointerUp={cancelHold}
+                    onPointerLeave={cancelHold}
+                    onPointerCancel={() => { cancelHold(); setDraggableId(null); }}
+                    className={`${btnBase} relative ${
+                      isDraggable
+                        ? "bg-white/[0.1] text-blue-300 ring-1 ring-blue-400/30 cursor-grabbing"
+                        : openFolderId === item.id
+                          ? "bg-blue-500/15 text-blue-300"
+                          : "text-blue-400/55 hover:bg-blue-500/[0.1] hover:text-blue-300 cursor-pointer"
+                    }`}
+                  >
+                    <FolderOpen className="w-4 h-4" />
+                    <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] rounded-full bg-blue-500/70 text-[8px] font-bold text-white flex items-center justify-center px-0.5 leading-none">
+                      {folder.moduleIds.length}
+                    </span>
+                  </button>
+                </Reorder.Item>
+              );
+            }
+
+            // ── Module item ──────────────────────────────────────────────────
+            const { id, Icon } = item;
+            const isActive = activeId === id;
             return (
               <Reorder.Item
                 key={id}
                 value={id}
                 as="div"
-                // Only unlock drag after 400ms hold — otherwise swipe scrolls the strip
                 drag={isDraggable ? dragAxis : false}
-                style={{
-                  flexShrink: 0,
-                  position: "relative",
-                  // When not draggable: let browser handle swipe as scroll
-                  touchAction: isDraggable ? "none" : (isVertical ? "pan-y" : "pan-x"),
-                }}
+                style={{ flexShrink: 0, position: "relative", touchAction: isDraggable ? "none" : (isVertical ? "pan-y" : "pan-x") }}
                 whileDrag={{ scale: 1.15, zIndex: 999, boxShadow: "0 12px 40px rgba(0,0,0,0.55)", borderRadius: 12 }}
-                onDragStart={() => { isDraggingRef.current = true; }}
-                onDragEnd={() => { setTimeout(() => { isDraggingRef.current = false; }, 60); setDraggableId(null); }}
-                onMouseEnter={(e) => { if (!isDraggingRef.current) { setHoveredId(id); setHoveredRect((e.currentTarget as HTMLElement).getBoundingClientRect()); } }}
+                onDragStart={() => { isDraggingRef.current = true; setIsDragging(true); }}
+                onDragEnd={(_ev, info) => {
+                  setIsDragging(false);
+                  setTimeout(() => { isDraggingRef.current = false; }, 60);
+                  // Hit-test drop targets
+                  const { x, y } = info.point;
+                  const bR = binRef.current?.getBoundingClientRect();
+                  const fR = folderDropRef.current?.getBoundingClientRect();
+                  if (bR && inRect(x, y, bR)) {
+                    onDropBin(id);
+                  } else if (fR && inRect(x, y, fR)) {
+                    onDropFolder(id);
+                  }
+                  setDraggableId(null);
+                  setOverTarget(null);
+                }}
+                onMouseEnter={e => { if (!isDraggingRef.current) { setHoveredId(id); setHoveredRect((e.currentTarget as HTMLElement).getBoundingClientRect()); } }}
                 onMouseLeave={onLeave}
               >
                 <button
-                  onClick={() => { if (!isDraggingRef.current) setActiveId(id as ModuleId); }}
+                  onClick={() => { if (!isDraggingRef.current) setActiveId(id); }}
                   onPointerDown={() => startHold(id)}
                   onPointerUp={cancelHold}
                   onPointerLeave={() => { cancelHold(); }}
@@ -722,54 +1016,54 @@ function NavCapsule({
         <div className={isVertical ? "h-px w-5 bg-white/10 my-0.5 flex-shrink-0" : "w-px h-5 bg-white/10 mx-0.5 flex-shrink-0"} />
 
         {/* Module manager toggle */}
-        <div
-          className="flex-shrink-0"
-          onMouseEnter={(e) => onHover("__manager", e)}
-          onMouseLeave={onLeave}
-        >
+        <div className="flex-shrink-0" onMouseEnter={e => onHover("__manager", e)} onMouseLeave={onLeave}>
           <button
             onClick={() => setManagerOpen(v => !v)}
             aria-label="Manage modules"
-            className={`${utilBtn} ${
-              managerOpen
-                ? "bg-white/[0.1] text-foreground"
-                : "text-muted-foreground/50 hover:bg-white/[0.07] hover:text-foreground"
-            }`}
+            className={`${utilBtn} ${managerOpen ? "bg-white/[0.1] text-foreground" : "text-muted-foreground/50 hover:bg-white/[0.07] hover:text-foreground"}`}
           >
             <JiggleIcon Icon={LayoutGrid} />
           </button>
         </div>
 
         {/* Settings gear */}
-        <div
-          className="flex-shrink-0"
-          onMouseEnter={(e) => onHover("__settings", e)}
-          onMouseLeave={onLeave}
-        >
+        <div className="flex-shrink-0" onMouseEnter={e => onHover("__settings", e)} onMouseLeave={onLeave}>
           <button
             onClick={onOpenSettings}
             aria-label="Settings"
-            className={`${utilBtn} ${
-              settingsOpen
-                ? "bg-white/[0.1] text-foreground"
-                : "text-muted-foreground/50 hover:bg-white/[0.07] hover:text-foreground"
-            }`}
+            className={`${utilBtn} ${settingsOpen ? "bg-white/[0.1] text-foreground" : "text-muted-foreground/50 hover:bg-white/[0.07] hover:text-foreground"}`}
           >
             <JiggleIcon Icon={Settings} />
           </button>
         </div>
-      </div>
+      </motion.div>
 
-      {/* Hover tooltip — all icons (desktop) */}
+      {/* Hover tooltip */}
       <AnimatePresence>
         {hoveredId && hoveredRect && tooltipLabel && (
-          <NavTooltip
-            key={hoveredId}
-            text={tooltipLabel}
-            rect={hoveredRect}
-            navPosition={navPosition}
-          />
+          <NavTooltip key={hoveredId} text={tooltipLabel} rect={hoveredRect} navPosition={navPosition} />
         )}
+      </AnimatePresence>
+
+      {/* Folder popup — portalled to body */}
+      <AnimatePresence>
+        {openFolderId && folderAnchor && (() => {
+          const folder = folders.find(f => f.id === openFolderId);
+          if (!folder) return null;
+          return createPortal(
+            <FolderPopup
+              key={openFolderId}
+              folder={folder}
+              anchorRect={folderAnchor}
+              navPosition={navPosition}
+              activeId={activeId}
+              onSelectModule={id => { setActiveId(id); setOpenFolderId(null); }}
+              onRename={name => onRenameFolder(openFolderId, name)}
+              onRemoveModule={id => onRemoveFromFolder(openFolderId, id)}
+            />,
+            document.body,
+          );
+        })()}
       </AnimatePresence>
     </div>
   );
@@ -782,8 +1076,8 @@ const queryClient = new QueryClient();
 function AppInner() {
   const [activeId,       setActiveId]       = useState<ModuleId>("maths");
   const [navPosition,    setNavPosition]    = useState<NavPosition>(() => loadLS("petra-nav-position", "bottom"));
-  const [orderedIds,     setOrderedIds]     = useState<ModuleId[]>(() => {
-    const saved = loadLS<ModuleId[] | null>("petra-ordered-ids", null);
+  const [orderedIds,     setOrderedIds]     = useState<string[]>(() => {
+    const saved = loadLS<string[] | null>("petra-ordered-ids", null);
     if (Array.isArray(saved) && saved.length > 0) return saved;
     return MODULES.map(m => m.id);
   });
@@ -812,8 +1106,8 @@ function AppInner() {
     localStorage.setItem("petra-nav-position", JSON.stringify(p));
   };
 
-  // Persist reordered IDs (visible modules in drag order)
-  const handleReorder = useCallback((ids: ModuleId[]) => {
+  // Persist reordered IDs (modules + folder IDs in drag order)
+  const handleReorder = useCallback((ids: string[]) => {
     setOrderedIds(ids);
     localStorage.setItem("petra-ordered-ids", JSON.stringify(ids));
   }, []);
@@ -838,6 +1132,91 @@ function AppInner() {
         }
       });
       return nextHidden;
+    });
+  }, []);
+
+  // ── Folder state ─────────────────────────────────────────────────────────────
+  const [folders, setFolders] = useState<FolderDef[]>(() => loadLS("petra-folders", []));
+  const foldersRef = useRef<FolderDef[]>(folders);
+  foldersRef.current = folders;
+
+  // Bin drop: hide module from nav (it re-appears in module manager as available)
+  const handleDropBin = useCallback((id: ModuleId) => {
+    handleToggleHidden(id);
+  }, [handleToggleHidden]);
+
+  // Folder drop: add module to last folder (or create one), remove from standalone nav
+  const handleDropFolder = useCallback((id: ModuleId) => {
+    const prevFolders = foldersRef.current;
+    let folderId: string;
+    let updatedFolders: FolderDef[];
+
+    if (prevFolders.length === 0) {
+      folderId = `folder-${Date.now()}`;
+      updatedFolders = [{ id: folderId, name: "", moduleIds: [id] }];
+    } else {
+      const last = prevFolders[prevFolders.length - 1];
+      folderId = last.id;
+      if (last.moduleIds.includes(id)) {
+        updatedFolders = prevFolders;
+      } else {
+        updatedFolders = [...prevFolders.slice(0, -1), { ...last, moduleIds: [...last.moduleIds, id] }];
+      }
+    }
+
+    setFolders(updatedFolders);
+    localStorage.setItem("petra-folders", JSON.stringify(updatedFolders));
+
+    setOrderedIds(cur => {
+      const idx = cur.indexOf(id);
+      const without = cur.filter(oid => oid !== id);
+      if (without.includes(folderId)) {
+        localStorage.setItem("petra-ordered-ids", JSON.stringify(without));
+        return without;
+      }
+      const inserted = idx >= 0
+        ? [...without.slice(0, idx), folderId, ...without.slice(idx)]
+        : [...without, folderId];
+      localStorage.setItem("petra-ordered-ids", JSON.stringify(inserted));
+      return inserted;
+    });
+  }, []);
+
+  const handleRenameFolder = useCallback((folderId: string, name: string) => {
+    setFolders(prev => {
+      const updated = prev.map(f => f.id === folderId ? { ...f, name } : f);
+      localStorage.setItem("petra-folders", JSON.stringify(updated));
+      return updated;
+    });
+  }, []);
+
+  const handleRemoveFromFolder = useCallback((folderId: string, modId: ModuleId) => {
+    const folder = foldersRef.current.find(f => f.id === folderId);
+    if (!folder) return;
+    const newModuleIds = folder.moduleIds.filter(m => m !== modId);
+    const folderEmpty  = newModuleIds.length === 0;
+    const newFolders   = folderEmpty
+      ? foldersRef.current.filter(f => f.id !== folderId)
+      : foldersRef.current.map(f => f.id === folderId ? { ...f, moduleIds: newModuleIds } : f);
+    setFolders(newFolders);
+    localStorage.setItem("petra-folders", JSON.stringify(newFolders));
+
+    setOrderedIds(cur => {
+      const folderIdx = cur.indexOf(folderId);
+      let result = folderEmpty ? cur.filter(id => id !== folderId) : [...cur];
+      if (!result.includes(modId)) {
+        const ins = (folderEmpty ? folderIdx : folderIdx + 1);
+        result.splice(Math.max(0, ins), 0, modId);
+      }
+      localStorage.setItem("petra-ordered-ids", JSON.stringify(result));
+      return result;
+    });
+
+    setHiddenIds(prev => {
+      if (!prev.includes(modId)) return prev;
+      const next = prev.filter(h => h !== modId);
+      localStorage.setItem("petra-hidden-ids", JSON.stringify(next));
+      return next;
     });
   }, []);
 
@@ -1022,6 +1401,11 @@ function AppInner() {
         onOpenSettings={toggleSettings}
         settingsOpen={settingsOpen}
         navPosition={navPosition}
+        folders={folders}
+        onDropBin={handleDropBin}
+        onDropFolder={handleDropFolder}
+        onRenameFolder={handleRenameFolder}
+        onRemoveFromFolder={handleRemoveFromFolder}
       />
     </div>
     </HintContext.Provider>
