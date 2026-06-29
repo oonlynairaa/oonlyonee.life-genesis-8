@@ -10,6 +10,7 @@ import {
   Compass, Landmark, Mic,
 } from "lucide-react";
 import { RSVP } from "@/components/RSVP";
+import { useHint } from "@/contexts/HintContext";
 
 const STORAGE_KEY = "petra-module-last-practiced";
 
@@ -170,6 +171,7 @@ const RSVP_TEXT =
   "Return to a skill before it fades to keep the bar high.";
 
 export function ModuleSkills() {
+  const hintOpen = useHint();
   const [timestamps, setTimestamps] = useState<Record<string, number>>(loadTimestamps);
 
   // Refresh every minute so bars update live
@@ -220,9 +222,11 @@ export function ModuleSkills() {
         </div>
 
         {/* RSVP intro */}
-        <div className="mt-4">
-          <RSVP text={RSVP_TEXT} />
-        </div>
+        {hintOpen && (
+          <div className="mt-4">
+            <RSVP text={RSVP_TEXT} />
+          </div>
+        )}
       </div>
 
       {/* ── Skill list ── */}

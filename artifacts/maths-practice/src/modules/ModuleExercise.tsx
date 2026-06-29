@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { RSVP } from "@/components/RSVP";
+import { useHint } from "@/contexts/HintContext";
 
 const GYM_DATA = [
   {
@@ -112,6 +113,7 @@ function ExerciseGroup({
 }
 
 export function ModuleExercise() {
+  const hintOpen = useHint();
   const [tab, setTab] = useState<Tab>("gym");
 
   const data  = tab === "gym" ? GYM_DATA : CALISTHENICS_DATA;
@@ -143,9 +145,11 @@ export function ModuleExercise() {
           </div>
         </div>
 
-        <div className="mt-4">
-          <RSVP text={rsvp} />
-        </div>
+        {hintOpen && (
+          <div className="mt-4">
+            <RSVP text={rsvp} />
+          </div>
+        )}
       </div>
 
       {/* ── Content ── */}

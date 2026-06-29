@@ -8,6 +8,7 @@ import {
   Train, Route, Camera, ChevronDown, ChevronUp,
 } from "lucide-react";
 import { RSVP } from "@/components/RSVP";
+import { useHint } from "@/contexts/HintContext";
 
 // ─── Static data ──────────────────────────────────────────────────────────────
 
@@ -321,6 +322,7 @@ function TransportTab() {
 // ─── Main component ───────────────────────────────────────────────────────────
 
 export function ModuleGeo() {
+  const hintOpen = useHint();
   const [tab,        setTab]        = useState<Tab>("home");
   const [homeRegion, setHomeRegion] = useState<HomeRegion>(() => {
     try { const s = localStorage.getItem("petra-home-region"); return s ? JSON.parse(s) : DEFAULT_HOME; }
@@ -373,7 +375,7 @@ export function ModuleGeo() {
             <span className="text-lg font-mono font-semibold text-foreground/20">World Geography</span>
             <span className="text-xs font-mono text-muted-foreground/40 uppercase tracking-widest">Coming soon</span>
           </div>
-          <RSVP text={WORLD_DESCRIPTION} className="w-full max-w-xs opacity-40 mt-4" />
+          {hintOpen && <RSVP text={WORLD_DESCRIPTION} className="w-full max-w-xs opacity-40 mt-4" />}
         </div>
       )}
 

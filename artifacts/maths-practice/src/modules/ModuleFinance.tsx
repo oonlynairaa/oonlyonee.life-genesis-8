@@ -7,6 +7,8 @@ import { useState, useMemo } from "react";
 import { Plus, Trash2, TrendingDown } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { logActivity } from "@/lib/activityLog";
+import { RSVP } from "@/components/RSVP";
+import { useHint } from "@/contexts/HintContext";
 
 // ── Types & storage ───────────────────────────────────────────────────────────
 
@@ -249,6 +251,7 @@ const RSVP_TEXT =
   "Your category breakdown updates in real time as you log spending.";
 
 export function ModuleFinance() {
+  const hintOpen = useHint();
   const [receipts, setReceipts] = useState<Receipt[]>(loadReceipts);
   const [tab,      setTab]      = useState<"receipts" | "breakdown">("receipts");
 
@@ -280,6 +283,11 @@ export function ModuleFinance() {
           </div>
         </div>
 
+        {hintOpen && (
+          <div className="mt-4">
+            <RSVP text={RSVP_TEXT} />
+          </div>
+        )}
       </div>
 
       {/* ── Add form ── */}

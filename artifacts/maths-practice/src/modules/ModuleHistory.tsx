@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { loadActivityLog, type ActivityEntry } from "@/lib/activityLog";
 import { RSVP } from "@/components/RSVP";
+import { useHint } from "@/contexts/HintContext";
 
 // ── Icon map ─────────────────────────────────────────────────────────────────
 
@@ -119,6 +120,7 @@ const RSVP_TEXT =
   "Your history shows the rhythm of your practice and spending at a glance.";
 
 export function ModuleHistory() {
+  const hintOpen = useHint();
   const [log, setLog] = useState<ActivityEntry[]>([]);
 
   const refresh = () => setLog(loadActivityLog());
@@ -148,9 +150,11 @@ export function ModuleHistory() {
             <RefreshCw className="w-3.5 h-3.5" />
           </button>
         </div>
-        <div className="mt-4">
-          <RSVP text={RSVP_TEXT} />
-        </div>
+        {hintOpen && (
+          <div className="mt-4">
+            <RSVP text={RSVP_TEXT} />
+          </div>
+        )}
       </div>
 
       {/* ── Timeline ── */}

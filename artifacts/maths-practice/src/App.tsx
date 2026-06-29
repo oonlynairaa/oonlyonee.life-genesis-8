@@ -8,6 +8,7 @@ import {
   Globe, Layers, Settings, X, Pin, PinOff, Music2,
 } from "lucide-react";
 import { RSVPProvider, useRSVP } from "@/contexts/RSVPContext";
+import { HintContext } from "@/contexts/HintContext";
 import { logActivity } from "@/lib/activityLog";
 import { onRequestOpenSettings } from "@/lib/settingsEvents";
 
@@ -649,6 +650,7 @@ function AppInner() {
   };
 
   return (
+    <HintContext.Provider value={hintOpen}>
     <div ref={mainRef} className="h-[100dvh] bg-background overflow-hidden relative">
       <main className="absolute inset-0 overflow-y-auto" style={mainStyle}>
         <div className="min-h-full flex flex-col">
@@ -700,6 +702,7 @@ function AppInner() {
         navPosition={navPosition}
       />
     </div>
+    </HintContext.Provider>
   );
 }
 

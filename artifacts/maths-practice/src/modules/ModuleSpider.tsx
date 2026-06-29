@@ -5,6 +5,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
+import { RSVP } from "@/components/RSVP";
+import { useHint } from "@/contexts/HintContext";
+
+const DESCRIPTION =
+  "Brain Map — a radial diagram showing every module and its sub-skills. Use it to see how everything you practice connects and where your knowledge has grown.";
 
 // ── Data ──────────────────────────────────────────────────────────────────────
 
@@ -345,6 +350,7 @@ function SpiderDiagram({ width, height }: { width: number; height: number }) {
 // ── Module export ─────────────────────────────────────────────────────────────
 
 export function ModuleSpider() {
+  const hintOpen = useHint();
   const containerRef = useRef<HTMLDivElement>(null);
   const [dims, setDims] = useState({ w: 800, h: 600 });
 
@@ -364,9 +370,14 @@ export function ModuleSpider() {
   return (
     <div className="flex flex-col h-full">
       {/* ── Diagram ── */}
-      <div ref={containerRef} className="flex-1 overflow-hidden">
+      <div ref={containerRef} className="flex-1 overflow-hidden relative">
         {dims.w > 0 && (
           <SpiderDiagram width={dims.w} height={dims.h} />
+        )}
+        {hintOpen && (
+          <div className="absolute bottom-8 left-1/2 -translate-x-1/2 z-10 w-full max-w-xs px-4">
+            <RSVP text={DESCRIPTION} className="opacity-60" />
+          </div>
         )}
       </div>
     </div>
