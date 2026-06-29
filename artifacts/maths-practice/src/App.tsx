@@ -309,22 +309,12 @@ function TopToolbar({
 }: {
   moduleLabel: string;
 }) {
-  const { enabled, wpm, chunkSize } = useRSVP();
-
   return (
-    <div className="fixed top-4 left-0 right-0 z-40 flex items-center justify-center gap-3 px-4 pointer-events-none">
+    <div className="fixed top-4 left-0 right-0 z-40 flex items-center justify-center px-4 pointer-events-none">
       {/* Module name capsule */}
       <div className="pointer-events-auto bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-full px-4 py-2 shadow-[0_4px_24px_rgba(0,0,0,0.4),0_0_0_1px_rgba(255,255,255,0.03)]">
         <span className="text-xs font-semibold text-foreground">{moduleLabel}</span>
       </div>
-
-      {/* RSVP value display (read-only) */}
-      {enabled && (
-        <div className="pointer-events-auto bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-full px-3 py-2 shadow-[0_4px_24px_rgba(0,0,0,0.4),0_0_0_1px_rgba(255,255,255,0.03)]">
-          <span className="text-[10px] font-mono text-muted-foreground/70">{wpm}wpm · {chunkSize} {chunkSize === 1 ? "word" : "words"}</span>
-        </div>
-      )}
-
     </div>
   );
 }
