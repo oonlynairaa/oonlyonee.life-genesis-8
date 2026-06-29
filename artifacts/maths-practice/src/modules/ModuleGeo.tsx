@@ -211,7 +211,7 @@ function ExpandCard({
         {open ? <ChevronUp className="w-3 h-3 text-primary flex-shrink-0" /> : <ChevronDown className="w-3 h-3 text-muted-foreground/40 flex-shrink-0" />}
       </div>
       {open && (
-        <p className="text-xs text-muted-foreground leading-relaxed mt-2 border-t border-border/50 pt-2">
+        <p className="font-sans text-xs text-muted-foreground leading-relaxed mt-2 border-t border-border/50 pt-2">
           {description}
         </p>
       )}

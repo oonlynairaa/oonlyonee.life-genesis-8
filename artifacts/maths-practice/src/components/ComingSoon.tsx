@@ -8,7 +8,7 @@ export function ComingSoon({ description }: ComingSoonProps) {
       <span className="text-[9px] font-mono uppercase tracking-[0.28em] text-muted-foreground/25 border border-muted-foreground/12 px-3.5 py-1 rounded-full">
         Coming soon
       </span>
-      <p className="text-sm text-muted-foreground/45 leading-relaxed">
+      <p className="font-sans text-sm text-muted-foreground/45 leading-relaxed">
         {description}
       </p>
     </div>

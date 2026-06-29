@@ -51,14 +51,14 @@ export function ModuleTranscription() {
                 {title}
               </span>
             </div>
-            <p className="text-xs text-muted-foreground/50 leading-relaxed">{body}</p>
+            <p className="font-sans text-xs text-muted-foreground/50 leading-relaxed">{body}</p>
           </div>
         ))}
       </div>
 
       <div className="flex items-start gap-3 bg-primary/5 border border-primary/15 rounded-2xl px-4 py-3 opacity-50">
         <ShieldCheck className="w-4 h-4 text-primary/40 flex-shrink-0 mt-0.5" />
-        <p className="text-xs text-muted-foreground/50 leading-relaxed">
+        <p className="font-sans text-xs text-muted-foreground/50 leading-relaxed">
           Microphone access will only be requested when you explicitly enable listening. You can stop, pause, or delete all stored data at any time.
         </p>
       </div>
