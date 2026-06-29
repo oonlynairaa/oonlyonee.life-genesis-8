@@ -1,5 +1,5 @@
-import { Globe } from "lucide-react";
 import { RSVP } from "@/components/RSVP";
+import { ComingSoon } from "@/components/ComingSoon";
 import { useHint } from "@/contexts/HintContext";
 
 const DESCRIPTION =
@@ -8,9 +8,8 @@ const DESCRIPTION =
 export function ModuleWorldHistory() {
   const hintOpen = useHint();
   return (
-    <div className="flex flex-col items-center justify-center min-h-screen gap-4 text-center px-6">
-      <Globe className="w-12 h-12 text-muted-foreground/20" />
-      {hintOpen && <RSVP text={DESCRIPTION} />}
+    <div className="min-h-full flex flex-col">
+      {hintOpen ? <RSVP text={DESCRIPTION} /> : <ComingSoon description={DESCRIPTION} />}
     </div>
   );
 }

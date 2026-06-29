@@ -1,5 +1,6 @@
 import { Mic, ShieldCheck, Languages, BarChart2 } from "lucide-react";
 import { RSVP } from "@/components/RSVP";
+import { ComingSoon } from "@/components/ComingSoon";
 import { useHint } from "@/contexts/HintContext";
 
 const DESCRIPTION =
@@ -30,17 +31,19 @@ const FEATURES = [
 
 export function ModuleTranscription() {
   const hintOpen = useHint();
+  if (hintOpen) return <RSVP text={DESCRIPTION} />;
+
   return (
-    <div className="min-h-full flex flex-col py-10 px-8 gap-10 max-w-2xl mx-auto w-full">
+    <div className="min-h-full flex flex-col py-10 px-8 gap-8 max-w-2xl mx-auto w-full">
 
-      {hintOpen && <RSVP text={DESCRIPTION} />}
+      <ComingSoon description={DESCRIPTION} />
 
-      {/* Feature cards */}
+      {/* Feature preview cards */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {FEATURES.map(({ Icon, title, body }) => (
           <div
             key={title}
-            className="flex flex-col gap-3 rounded-2xl border border-border bg-secondary/20 p-4 opacity-50"
+            className="flex flex-col gap-3 rounded-2xl border border-border bg-secondary/20 p-4 opacity-40"
           >
             <div className="flex items-center gap-2">
               <Icon className="w-4 h-4 text-primary/40 flex-shrink-0" />
@@ -48,15 +51,12 @@ export function ModuleTranscription() {
                 {title}
               </span>
             </div>
-            <p className="text-xs text-muted-foreground/50 leading-relaxed">
-              {body}
-            </p>
+            <p className="text-xs text-muted-foreground/50 leading-relaxed">{body}</p>
           </div>
         ))}
       </div>
 
-      {/* Permission note */}
-      <div className="flex items-start gap-3 bg-primary/5 border border-primary/15 rounded-2xl px-4 py-3 opacity-60">
+      <div className="flex items-start gap-3 bg-primary/5 border border-primary/15 rounded-2xl px-4 py-3 opacity-50">
         <ShieldCheck className="w-4 h-4 text-primary/40 flex-shrink-0 mt-0.5" />
         <p className="text-xs text-muted-foreground/50 leading-relaxed">
           Microphone access will only be requested when you explicitly enable listening. You can stop, pause, or delete all stored data at any time.

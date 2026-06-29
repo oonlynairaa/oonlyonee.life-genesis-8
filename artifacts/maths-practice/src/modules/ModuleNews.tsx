@@ -1,4 +1,5 @@
 import { RSVP } from "@/components/RSVP";
+import { ComingSoon } from "@/components/ComingSoon";
 import { useHint } from "@/contexts/HintContext";
 
 const DESCRIPTION =
@@ -7,8 +8,8 @@ const DESCRIPTION =
 export function ModuleNews() {
   const hintOpen = useHint();
   return (
-    <div className="min-h-full flex flex-col items-center justify-center py-16 px-6">
-      {hintOpen && <RSVP text={DESCRIPTION} />}
+    <div className="min-h-full flex flex-col">
+      {hintOpen ? <RSVP text={DESCRIPTION} /> : <ComingSoon description={DESCRIPTION} />}
     </div>
   );
 }
