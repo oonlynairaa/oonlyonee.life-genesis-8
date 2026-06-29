@@ -1,43 +1,45 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence, useAnimation } from "framer-motion";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import {
   Hash, BrainCircuit, Lightbulb, ScrollText, Compass,
   Landmark, Mic, Dumbbell, BarChart2, Wallet, Clock,
-  Globe, Layers, Settings, X, Pin, PinOff,
+  Globe, Layers, Settings, X, Pin, PinOff, Music2,
 } from "lucide-react";
 import { RSVPProvider, useRSVP } from "@/contexts/RSVPContext";
 import { logActivity } from "@/lib/activityLog";
 import { onRequestOpenSettings } from "@/lib/settingsEvents";
 
 // ─── Module Registry ──────────────────────────────────────────────────────────
-import { MathsPractice }          from "@/modules/Maths";
-import { ModuleB }                from "@/modules/ModuleB";
-import { ModuleC }                from "@/modules/ModuleC";
-import { ModuleNews }             from "@/modules/ModuleNews";
-import { ModuleGeo }              from "@/modules/ModuleGeo";
-import { ModulePolitics }         from "@/modules/ModulePolitics";
-import { ModuleTranscription }    from "@/modules/ModuleTranscription";
-import { ModuleSkills }           from "@/modules/ModuleSkills";
-import { ModuleSpider, SpiderIcon } from "@/modules/ModuleSpider";
-import { ModuleExercise }         from "@/modules/ModuleExercise";
-import { ModuleFinance }          from "@/modules/ModuleFinance";
-import { ModuleHistory }          from "@/modules/ModuleHistory";
-import { ModuleWorldHistory }     from "@/modules/ModuleWorldHistory";
-import { ModuleSheet }           from "@/modules/ModuleSheet";
+import { MathsPractice }             from "@/modules/Maths";
+import { ModuleB }                   from "@/modules/ModuleB";
+import { ModuleC }                   from "@/modules/ModuleC";
+import { ModuleNews }                from "@/modules/ModuleNews";
+import { ModuleGeo }                 from "@/modules/ModuleGeo";
+import { ModulePolitics }            from "@/modules/ModulePolitics";
+import { ModuleTranscription }       from "@/modules/ModuleTranscription";
+import { ModuleSkills }              from "@/modules/ModuleSkills";
+import { ModuleSpider, SpiderIcon }  from "@/modules/ModuleSpider";
+import { ModuleExercise }            from "@/modules/ModuleExercise";
+import { ModuleFinance }             from "@/modules/ModuleFinance";
+import { ModuleHistory }             from "@/modules/ModuleHistory";
+import { ModuleWorldHistory }        from "@/modules/ModuleWorldHistory";
+import { ModuleSheet }               from "@/modules/ModuleSheet";
+import { ModuleMusic }               from "@/modules/ModuleMusic";
 
-// ─── Types ────────────────────────────────────────────────────────────────────
+// ─── Types & constants ────────────────────────────────────────────────────────
 
 const SKILLS_STORAGE_KEY = "petra-module-last-practiced";
+const SETTINGS_W = 288;
 
 type ModuleId =
-  | "spider" | "maths" | "memory" | "logic" | "news"
+  | "spider" | "maths" | "music" | "memory" | "logic" | "news"
   | "geography" | "politics" | "transcription" | "exercise"
   | "finance" | "history" | "worldhistory" | "sheet" | "skills";
 
 export type NavPosition = "bottom" | "top" | "left" | "right";
-export type ModuleOrder = "default" | "recent";
+export type ModuleOrder  = "default" | "recent";
 
 const MODULES: {
   id: ModuleId;
@@ -45,16 +47,17 @@ const MODULES: {
   Icon: React.ComponentType<{ className?: string }>;
   Component: React.ComponentType;
 }[] = [
-  { id: "spider",        label: "Brain Map",  Icon: SpiderIcon,   Component: ModuleSpider },
-  { id: "maths",         label: "Maths",      Icon: Hash,         Component: MathsPractice },
-  { id: "memory",        label: "Memory",     Icon: BrainCircuit, Component: ModuleB },
-  { id: "logic",         label: "Logic",      Icon: Lightbulb,    Component: ModuleC },
-  { id: "news",          label: "Patch",      Icon: ScrollText,   Component: ModuleNews },
-  { id: "geography",     label: "Navigate",   Icon: Compass,      Component: ModuleGeo },
-  { id: "politics",      label: "Politics",   Icon: Landmark,     Component: ModulePolitics },
-  { id: "transcription", label: "Voice",      Icon: Mic,          Component: ModuleTranscription },
-  { id: "exercise",      label: "Exercise",   Icon: Dumbbell,     Component: ModuleExercise },
-  { id: "finance",       label: "Finance",    Icon: Wallet,       Component: ModuleFinance },
+  { id: "spider",        label: "Brain Map",    Icon: SpiderIcon,   Component: ModuleSpider },
+  { id: "maths",         label: "Maths",        Icon: Hash,         Component: MathsPractice },
+  { id: "music",         label: "Music",        Icon: Music2,       Component: ModuleMusic },
+  { id: "memory",        label: "Memory",       Icon: BrainCircuit, Component: ModuleB },
+  { id: "logic",         label: "Logic",        Icon: Lightbulb,    Component: ModuleC },
+  { id: "news",          label: "Patch",        Icon: ScrollText,   Component: ModuleNews },
+  { id: "geography",     label: "Navigate",     Icon: Compass,      Component: ModuleGeo },
+  { id: "politics",      label: "Politics",     Icon: Landmark,     Component: ModulePolitics },
+  { id: "transcription", label: "Voice",        Icon: Mic,          Component: ModuleTranscription },
+  { id: "exercise",      label: "Exercise",     Icon: Dumbbell,     Component: ModuleExercise },
+  { id: "finance",       label: "Finance",      Icon: Wallet,       Component: ModuleFinance },
   { id: "history",       label: "Activity Log", Icon: Clock,        Component: ModuleHistory },
   { id: "worldhistory",  label: "History",      Icon: Globe,        Component: ModuleWorldHistory },
   { id: "sheet",         label: "Sheet",        Icon: Layers,       Component: ModuleSheet },
@@ -65,16 +68,43 @@ const WPM_OPTIONS      = [80, 120, 160, 200, 250, 300, 350, 400];
 const CHUNK_OPTIONS    = [1, 2, 3];
 const DURATION_OPTIONS = [10, 20, 30, 45, 60, 90];
 
-// ─── localStorage helpers ──────────────────────────────────────────────────────────
+// ─── Helpers ──────────────────────────────────────────────────────────────────
 
 function loadLS<T>(key: string, fallback: T): T {
   try { return JSON.parse(localStorage.getItem(key) ?? "null") ?? fallback; }
   catch { return fallback; }
 }
 
-// ─── Shared UI bits ──────────────────────────────────────────────────────────
+function computeDefaultSettingsPos(navPos: NavPosition): { x: number; y: number } {
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const navSize = 72;
+  const gap     = 14;
+  const panelH  = 460;
+  switch (navPos) {
+    case "bottom": return { x: Math.round((vw - SETTINGS_W) / 2), y: Math.max(8, vh - navSize - gap - panelH) };
+    case "top":    return { x: Math.round((vw - SETTINGS_W) / 2), y: navSize + 64 + gap };
+    case "left":   return { x: navSize + gap,                      y: Math.round((vh - panelH) / 2) };
+    case "right":  return { x: Math.max(8, vw - navSize - gap - SETTINGS_W), y: Math.round((vh - panelH) / 2) };
+  }
+}
 
-function PillToggle({ value, onChange, disabled = false }: { value: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
+function settingsAnim(navPos: NavPosition) {
+  const d = 14;
+  const dir: Record<NavPosition, object> = {
+    bottom: { y: d },
+    top:    { y: -d },
+    left:   { x: -d },
+    right:  { x: d },
+  };
+  return { initial: { opacity: 0, scale: 0.97, ...dir[navPos] }, exit: { opacity: 0, scale: 0.97, ...dir[navPos] } };
+}
+
+// ─── Shared UI ────────────────────────────────────────────────────────────────
+
+function PillToggle({ value, onChange, disabled = false }: {
+  value: boolean; onChange: (v: boolean) => void; disabled?: boolean;
+}) {
   return (
     <button
       onClick={() => !disabled && onChange(!value)}
@@ -87,7 +117,9 @@ function PillToggle({ value, onChange, disabled = false }: { value: boolean; onC
   );
 }
 
-function SegOpt({ value, current, onSet, label }: { value: string; current: string; onSet: (v: string) => void; label: string }) {
+function SegOpt({ value, current, onSet, label }: {
+  value: string; current: string; onSet: (v: string) => void; label: string;
+}) {
   return (
     <button
       onClick={() => onSet(value)}
@@ -100,13 +132,26 @@ function SegOpt({ value, current, onSet, label }: { value: string; current: stri
   );
 }
 
-// ─── RSVP section inside Settings panel ─────────────────────────────────────────
+// ─── Jiggle icon wrapper ──────────────────────────────────────────────────────
 
-function SettingsRSVPSection({
-  rowClass, selectClass,
-}: {
-  rowClass: string; selectClass: string;
-}) {
+function JiggleIcon({ Icon }: { Icon: React.ComponentType<{ className?: string }> }) {
+  const ctrl = useAnimation();
+  return (
+    <motion.div
+      animate={ctrl}
+      onHoverStart={() =>
+        ctrl.start({ rotate: [0, -1.5, 1.5, -0.8, 0.4, 0], transition: { duration: 0.38, ease: "easeInOut" } })
+      }
+      onHoverEnd={() => ctrl.start({ rotate: 0, transition: { duration: 0.1 } })}
+    >
+      <Icon className="w-4 h-4" />
+    </motion.div>
+  );
+}
+
+// ─── RSVP section ────────────────────────────────────────────────────────────
+
+function SettingsRSVPSection({ rowClass, selectClass }: { rowClass: string; selectClass: string }) {
   const {
     enabled, wpm, chunkSize, introEnabled, introDuration,
     setEnabled, setWpm, setChunkSize, setIntroEnabled, setIntroDuration,
@@ -115,29 +160,21 @@ function SettingsRSVPSection({
 
   return (
     <>
-      <div
-        className={rowClass}
-        onDoubleClick={() => setExpanded(!expanded)}
-        title="Double-click to expand RSVP settings"
-      >
+      <div className={rowClass} onDoubleClick={() => setExpanded(!expanded)} title="Double-click to expand RSVP settings">
         <div className="flex flex-col gap-0.5">
           <span className={`text-xs font-semibold font-mono ${enabled ? "text-foreground" : "text-muted-foreground"}`}>RSVP</span>
           <span className="text-[10px] text-muted-foreground/60">{enabled ? "Rapid text display on" : "Display hints hidden"}</span>
         </div>
         <PillToggle value={enabled} onChange={setEnabled} />
       </div>
-
       <AnimatePresence>
         {expanded && (
           <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
-            exit={{  height: 0, opacity: 0 }}
-            transition={{ duration: 0.18 }}
+            initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.18 }}
             className="overflow-hidden"
           >
             <div className="flex flex-col gap-1 pt-1 pb-0.5">
-              {/* Speed */}
               <div className={rowClass}>
                 <div className="flex flex-col gap-0.5">
                   <span className={`text-xs font-semibold font-mono ${enabled ? "text-foreground" : "text-muted-foreground"}`}>Speed</span>
@@ -147,8 +184,6 @@ function SettingsRSVPSection({
                   {WPM_OPTIONS.map((v) => <option key={v} value={v}>{v} wpm</option>)}
                 </select>
               </div>
-
-              {/* Chunk */}
               <div className={rowClass}>
                 <div className="flex flex-col gap-0.5">
                   <span className={`text-xs font-semibold font-mono ${enabled ? "text-foreground" : "text-muted-foreground"}`}>Display</span>
@@ -158,8 +193,6 @@ function SettingsRSVPSection({
                   {CHUNK_OPTIONS.map((v) => <option key={v} value={v}>{v} {v === 1 ? "word" : "words"}</option>)}
                 </select>
               </div>
-
-              {/* Intro toggle */}
               <div className={`flex items-center justify-between gap-4 py-2.5 px-3 rounded-lg transition-all duration-300 opacity-40 hover:opacity-80 ${enabled && introEnabled ? "shadow-[0_0_10px_2px] shadow-primary/20 ring-1 ring-primary/25" : ""}`}>
                 <div className="flex flex-col gap-0.5">
                   <span className={`text-xs font-semibold font-mono ${enabled && introEnabled ? "text-foreground" : "text-muted-foreground"}`}>Intro</span>
@@ -167,8 +200,6 @@ function SettingsRSVPSection({
                 </div>
                 <PillToggle value={introEnabled} onChange={setIntroEnabled} disabled={!enabled} />
               </div>
-
-              {/* Intro duration */}
               <div className={`flex items-center justify-between gap-4 py-2.5 px-3 rounded-lg transition-all duration-300 opacity-40 hover:opacity-80 ${enabled && introEnabled ? "shadow-[0_0_10px_2px] shadow-primary/20 ring-1 ring-primary/25" : ""}`}>
                 <div className="flex flex-col gap-0.5">
                   <span className={`text-xs font-semibold font-mono ${enabled && introEnabled ? "text-foreground" : "text-muted-foreground"}`}>Duration</span>
@@ -187,58 +218,64 @@ function SettingsRSVPSection({
   );
 }
 
-// ─── Settings Panel (top-right fixed) ────────────────────────────────────────
+// ─── Settings Panel ──────────────────────────────────────────────────────────
 
 function SettingsPanel({
   onClose, pinned, setPinned,
   navPosition, setNavPosition,
   moduleOrder, setModuleOrder,
   activeModuleId,
+  navAnimOrigin,
+  onHeaderPointerDown,
 }: {
-  onClose:       () => void;
-  pinned:        boolean;
-  setPinned:     (v: boolean) => void;
-  navPosition:   NavPosition;
-  setNavPosition:(p: NavPosition) => void;
-  moduleOrder:   ModuleOrder;
-  setModuleOrder:(o: ModuleOrder) => void;
-  activeModuleId: ModuleId;
+  onClose:             () => void;
+  pinned:              boolean;
+  setPinned:           (v: boolean) => void;
+  navPosition:         NavPosition;
+  setNavPosition:      (p: NavPosition) => void;
+  moduleOrder:         ModuleOrder;
+  setModuleOrder:      (o: ModuleOrder) => void;
+  activeModuleId:      ModuleId;
+  navAnimOrigin:       NavPosition;
+  onHeaderPointerDown: (e: React.PointerEvent) => void;
 }) {
-  const {
-    enabled, wpm, chunkSize, introEnabled, introDuration,
-    setEnabled, setWpm, setChunkSize, setIntroEnabled, setIntroDuration,
-  } = useRSVP();
+  const { enabled } = useRSVP();
 
-  const glowClass = enabled
-    ? "shadow-[0_0_10px_2px] shadow-primary/20 ring-1 ring-primary/25" : "";
-
-  const rowClass = `flex items-center justify-between gap-4 py-2.5 px-3 rounded-lg transition-all duration-300 opacity-40 hover:opacity-80 ${enabled ? glowClass : ""}`;
-
+  const glowClass  = enabled ? "shadow-[0_0_10px_2px] shadow-primary/20 ring-1 ring-primary/25" : "";
+  const rowClass   = `flex items-center justify-between gap-4 py-2.5 px-3 rounded-lg transition-all duration-300 opacity-40 hover:opacity-80 ${enabled ? glowClass : ""}`;
   const selectClass = `bg-secondary border border-border rounded-md text-xs font-mono text-foreground px-2 py-1 outline-none cursor-pointer hover:border-primary/40 transition-colors duration-200 ${enabled ? "opacity-100" : "opacity-40 pointer-events-none"}`;
 
-  // Module-specific: maths custom digits
   const [mathsCustomDigits, setMathsCustomDigits] = useState(() =>
     Math.max(1, Math.min(6, parseInt(localStorage.getItem("petra-maths-custom-digits") ?? "3", 10)))
   );
   const updateMathsDigits = (d: number) => {
-    const clamped = Math.max(1, Math.min(6, d));
-    setMathsCustomDigits(clamped);
-    localStorage.setItem("petra-maths-custom-digits", String(clamped));
+    const c = Math.max(1, Math.min(6, d));
+    setMathsCustomDigits(c);
+    localStorage.setItem("petra-maths-custom-digits", String(c));
   };
+
+  const anim = settingsAnim(navAnimOrigin);
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: -8, scale: 0.98 }}
-      animate={{ opacity: 1, y: 0,  scale: 1 }}
-      exit={{  opacity: 0, y: -8, scale: 0.98 }}
-      transition={{ duration: 0.16 }}
-      className="fixed top-14 right-4 w-72 bg-background/95 backdrop-blur-xl border border-border/60 rounded-2xl shadow-2xl shadow-black/50 p-3 z-[60]"
+      initial={anim.initial}
+      animate={{ opacity: 1, scale: 1, x: 0, y: 0 }}
+      exit={anim.exit}
+      transition={{ duration: 0.15, ease: "easeOut" }}
+      className="w-72 bg-background/95 backdrop-blur-xl border border-border/60 rounded-2xl shadow-2xl shadow-black/50 p-3 select-none"
     >
-      <div className="flex items-center justify-between mb-3 px-1">
+      {/* Drag header */}
+      <div
+        className="flex items-center justify-between mb-3 px-1 cursor-grab active:cursor-grabbing"
+        onPointerDown={onHeaderPointerDown}
+      >
         <span className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">Settings</span>
-        <div className="flex items-center gap-1">
-          <button onClick={() => setPinned(!pinned)} title={pinned ? "Unpin panel" : "Pin panel open"}
-            className="text-muted-foreground/40 hover:text-muted-foreground transition-colors p-1">
+        <div className="flex items-center gap-1" onPointerDown={e => e.stopPropagation()}>
+          <button
+            onClick={() => setPinned(!pinned)}
+            title={pinned ? "Unpin panel" : "Pin panel open"}
+            className="text-muted-foreground/40 hover:text-muted-foreground transition-colors p-1"
+          >
             {pinned ? <PinOff className="w-3 h-3" /> : <Pin className="w-3 h-3" />}
           </button>
           <button onClick={onClose} className="text-muted-foreground hover:text-foreground transition-colors p-1">
@@ -247,34 +284,24 @@ function SettingsPanel({
         </div>
       </div>
 
-      <div className="flex flex-col gap-1">
-        {/* Module-specific settings */}
+      <div className="flex flex-col gap-1 select-auto" onPointerDown={e => e.stopPropagation()}>
+        {/* Maths-specific */}
         {activeModuleId === "maths" && (
           <div className="flex flex-col gap-2 py-2.5 px-3 rounded-lg opacity-60 hover:opacity-90 transition-opacity">
             <span className="text-xs font-semibold font-mono text-muted-foreground">Maths — Custom digits</span>
             <div className="flex items-center justify-between">
               <span className="text-[10px] text-muted-foreground/60">Max digits per operand</span>
               <div className="flex items-center gap-1 bg-secondary/50 rounded-lg px-1.5 py-1">
-                <button
-                  onClick={() => updateMathsDigits(mathsCustomDigits - 1)}
-                  className="w-6 h-6 rounded text-xs font-mono text-muted-foreground hover:text-foreground hover:bg-white/5 transition-colors"
-                >
-                  −
-                </button>
+                <button onClick={() => updateMathsDigits(mathsCustomDigits - 1)} className="w-6 h-6 rounded text-xs font-mono text-muted-foreground hover:text-foreground hover:bg-white/5 transition-colors">−</button>
                 <span className="text-xs font-mono text-foreground min-w-[1.2rem] text-center">{mathsCustomDigits}</span>
-                <button
-                  onClick={() => updateMathsDigits(mathsCustomDigits + 1)}
-                  className="w-6 h-6 rounded text-xs font-mono text-muted-foreground hover:text-foreground hover:bg-white/5 transition-colors"
-                >
-                  +
-                </button>
+                <button onClick={() => updateMathsDigits(mathsCustomDigits + 1)} className="w-6 h-6 rounded text-xs font-mono text-muted-foreground hover:text-foreground hover:bg-white/5 transition-colors">+</button>
               </div>
             </div>
           </div>
         )}
-
         {activeModuleId === "maths" && <div className="border-t border-border/40 my-1" />}
-        {/* Nav Position */}
+
+        {/* Nav position */}
         <div className="flex flex-col gap-2 py-2.5 px-3 rounded-lg opacity-60 hover:opacity-90 transition-opacity">
           <span className="text-xs font-semibold font-mono text-muted-foreground">Nav position</span>
           <div className="grid grid-cols-4 gap-1 bg-secondary/50 rounded-lg p-1">
@@ -284,7 +311,7 @@ function SettingsPanel({
           </div>
         </div>
 
-        {/* Module Order */}
+        {/* Module order */}
         <div className="flex flex-col gap-2 py-2.5 px-3 rounded-lg opacity-60 hover:opacity-90 transition-opacity">
           <span className="text-xs font-semibold font-mono text-muted-foreground">Module order</span>
           <div className="flex gap-1 bg-secondary/50 rounded-lg p-1">
@@ -294,24 +321,17 @@ function SettingsPanel({
         </div>
 
         <div className="border-t border-border/40 my-1" />
-
-        {/* RSVP Toggle — double-click to expand subsets */}
         <SettingsRSVPSection rowClass={rowClass} selectClass={selectClass} />
       </div>
     </motion.div>
   );
 }
 
-// ─── Top Toolbar ───────────────────────────────────────────────────────────────────
+// ─── Top Toolbar ──────────────────────────────────────────────────────────────
 
-function TopToolbar({
-  moduleLabel,
-}: {
-  moduleLabel: string;
-}) {
+function TopToolbar({ moduleLabel }: { moduleLabel: string }) {
   return (
     <div className="fixed top-4 left-0 right-0 z-40 flex items-center justify-center px-4 pointer-events-none">
-      {/* Module name capsule */}
       <div className="pointer-events-auto bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-full px-4 py-2 shadow-[0_4px_24px_rgba(0,0,0,0.4),0_0_0_1px_rgba(255,255,255,0.03)]">
         <span className="text-xs font-semibold text-foreground">{moduleLabel}</span>
       </div>
@@ -319,47 +339,77 @@ function TopToolbar({
   );
 }
 
-// ─── NavCapsule ───────────────────────────────────────────────────────────────────
+// ─── NavCapsule ───────────────────────────────────────────────────────────────
 
 function NavCapsule({
-  activeId, setActiveId, sortedModules, onOpenSettings,
+  activeId, setActiveId, sortedModules, onOpenSettings, navPosition,
 }: {
   activeId:       ModuleId;
   setActiveId:    (id: ModuleId) => void;
   sortedModules:  typeof MODULES;
   onOpenSettings: () => void;
+  navPosition:    NavPosition;
 }) {
   const [hovered, setHovered] = useState<string | null>(null);
 
-  const posClass = "bottom-4 left-1/2 -translate-x-1/2";
-  const sizeClass = "max-w-[calc(100vw-2rem)] overflow-x-auto";
+  const isVertical = navPosition === "left" || navPosition === "right";
+
+  const posClass: Record<NavPosition, string> = {
+    bottom: "bottom-4 left-1/2 -translate-x-1/2",
+    top:    "top-20 left-1/2 -translate-x-1/2",
+    left:   "left-4 top-1/2 -translate-y-1/2",
+    right:  "right-4 top-1/2 -translate-y-1/2",
+  };
+
+  const containerClass = isVertical
+    ? `flex flex-col items-center gap-1 px-2 py-3 max-h-[calc(100vh-3rem)] overflow-y-auto bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-2xl shadow-[0_8px_40px_rgba(0,0,0,0.55),0_0_0_1px_rgba(255,255,255,0.03)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`
+    : `flex flex-row items-center gap-1 px-3 py-2 max-w-[calc(100vw-2rem)] overflow-x-auto bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-full shadow-[0_8px_40px_rgba(0,0,0,0.55),0_0_0_1px_rgba(255,255,255,0.03)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`;
+
+  const labelPos: Record<NavPosition, string> = {
+    bottom: "bottom-full mb-2 left-1/2 -translate-x-1/2",
+    top:    "top-full mt-2 left-1/2 -translate-x-1/2",
+    left:   "left-full ml-2 top-1/2 -translate-y-1/2",
+    right:  "right-full mr-2 top-1/2 -translate-y-1/2",
+  };
+
+  const labelAnim: Record<NavPosition, object> = {
+    bottom: { initial: { opacity: 0, y: 4,  scale: 0.9 }, animate: { opacity: 1, y: 0,  scale: 1 }, exit: { opacity: 0, y: 4,  scale: 0.9 } },
+    top:    { initial: { opacity: 0, y: -4, scale: 0.9 }, animate: { opacity: 1, y: 0,  scale: 1 }, exit: { opacity: 0, y: -4, scale: 0.9 } },
+    left:   { initial: { opacity: 0, x: -4, scale: 0.9 }, animate: { opacity: 1, x: 0,  scale: 1 }, exit: { opacity: 0, x: -4, scale: 0.9 } },
+    right:  { initial: { opacity: 0, x: 4,  scale: 0.9 }, animate: { opacity: 1, x: 0,  scale: 1 }, exit: { opacity: 0, x: 4,  scale: 0.9 } },
+  };
+
   const btnBase = "w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 transition-all duration-200";
 
   return (
-    <div className={`fixed z-50 ${posClass}`}>
-      <div className={`flex items-center gap-1 px-3 py-2 ${sizeClass} bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-full shadow-[0_8px_40px_rgba(0,0,0,0.55),0_0_0_1px_rgba(255,255,255,0.03)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`}>
+    <div className={`fixed z-50 ${posClass[navPosition]}`}>
+      <div className={containerClass}>
         {sortedModules.map(({ id, label, Icon }) => (
-          <div key={id} className="relative flex-shrink-0"
+          <div
+            key={id}
+            className="relative flex-shrink-0"
             onMouseEnter={() => setHovered(id)}
             onMouseLeave={() => setHovered(null)}
           >
             <button
               onClick={() => setActiveId(id)}
               data-testid={`nav-${id}`}
-              title={label}
-              className={`${btnBase} ${activeId === id ? "bg-primary text-primary-foreground shadow-md shadow-primary/40" : "text-muted-foreground/50 hover:bg-white/[0.07] hover:text-foreground"}`}
+              className={`${btnBase} ${
+                activeId === id
+                  ? "bg-primary text-primary-foreground shadow-md shadow-primary/40"
+                  : "text-muted-foreground/50 hover:bg-white/[0.07] hover:text-foreground"
+              }`}
             >
-              <Icon className="w-4 h-4" />
+              <JiggleIcon Icon={Icon} />
             </button>
-            {/* Hover label */}
+
+            {/* Direction-aware label */}
             <AnimatePresence>
               {hovered === id && (
                 <motion.div
-                  initial={{ opacity: 0, x: -6, scale: 0.9 }}
-                  animate={{ opacity: 1, x: 0,  scale: 1 }}
-                  exit={{  opacity: 0, x: -6, scale: 0.9 }}
-                  transition={{ duration: 0.12 }}
-                  className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-full bg-background/90 backdrop-blur-xl border border-white/[0.06] shadow-lg shadow-black/40 text-[10px] font-medium text-foreground whitespace-nowrap pointer-events-none z-50"
+                  {...(labelAnim[navPosition] as object)}
+                  transition={{ duration: 0.11 }}
+                  className={`absolute ${labelPos[navPosition]} px-2.5 py-1 rounded-full bg-background/90 backdrop-blur-xl border border-white/[0.06] shadow-lg shadow-black/40 text-[10px] font-medium text-foreground whitespace-nowrap pointer-events-none z-50`}
                 >
                   {label}
                 </motion.div>
@@ -369,16 +419,16 @@ function NavCapsule({
         ))}
 
         {/* Divider */}
-        <div className="w-px h-5 bg-white/10 mx-0.5 flex-shrink-0" />
+        <div className={isVertical ? "h-px w-5 bg-white/10 my-0.5 flex-shrink-0" : "w-px h-5 bg-white/10 mx-0.5 flex-shrink-0"} />
 
-        {/* Settings gear in nav capsule */}
+        {/* Settings gear */}
         <div className="relative flex-shrink-0">
           <button
             onClick={onOpenSettings}
             title="Settings"
             className={`${btnBase} text-muted-foreground/50 hover:bg-white/[0.07] hover:text-foreground`}
           >
-            <Settings className="w-4 h-4" />
+            <JiggleIcon Icon={Settings} />
           </button>
         </div>
       </div>
@@ -386,28 +436,39 @@ function NavCapsule({
   );
 }
 
-// ─── App Shell ───────────────────────────────────────────────────────────────────
+// ─── App Shell ────────────────────────────────────────────────────────────────
 
 const queryClient = new QueryClient();
 
 function AppInner() {
-  const [activeId,      setActiveId]      = useState<ModuleId>("maths");
-  const [navPosition,   setNavPosition]   = useState<NavPosition>(() => loadLS("petra-nav-position", "bottom"));
-  const [moduleOrder,   setModuleOrder]   = useState<ModuleOrder>(() => loadLS("petra-module-order", "default"));
-  const [settingsOpen,  setSettingsOpen]  = useState(false);
+  const [activeId,       setActiveId]       = useState<ModuleId>("maths");
+  const [navPosition,    setNavPosition]    = useState<NavPosition>(() => loadLS("petra-nav-position", "bottom"));
+  const [moduleOrder,    setModuleOrder]    = useState<ModuleOrder>(() => loadLS("petra-module-order", "default"));
+  const [settingsOpen,   setSettingsOpen]   = useState(false);
+  const [settingsPinned, setSettingsPinned] = useState(() => loadLS("petra-settings-pinned", false));
+  const [settingsPos,    setSettingsPos]    = useState<{ x: number; y: number }>({ x: 0, y: 0 });
 
-  // Listen for module requests to open settings
-  useEffect(() => {
-    return onRequestOpenSettings(() => setSettingsOpen(true));
-  }, []);
-  const [settingsPinned,setSettingsPinned]= useState(() => loadLS("petra-settings-pinned", false));
-  const [rsvpQuickOpen, setRsvpQuickOpen] = useState(false);
+  // Keep refs in sync for use inside closures
+  const settingsPinnedRef = useRef(settingsPinned);
+  settingsPinnedRef.current = settingsPinned;
+
+  const settingsPosRef = useRef(settingsPos);
+  settingsPosRef.current = settingsPos;
+
+  const navPositionRef = useRef(navPosition);
+  navPositionRef.current = navPosition;
 
   const active = MODULES.find((m) => m.id === activeId)!;
 
-  // Persist
-  const handleSetNavPosition = (p: NavPosition) => { setNavPosition(p); localStorage.setItem("petra-nav-position", JSON.stringify(p)); };
-  const handleSetModuleOrder = (o: ModuleOrder) => { setModuleOrder(o); localStorage.setItem("petra-module-order", JSON.stringify(o)); };
+  // Persist nav / order
+  const handleSetNavPosition = (p: NavPosition) => {
+    setNavPosition(p);
+    localStorage.setItem("petra-nav-position", JSON.stringify(p));
+  };
+  const handleSetModuleOrder = (o: ModuleOrder) => {
+    setModuleOrder(o);
+    localStorage.setItem("petra-module-order", JSON.stringify(o));
+  };
 
   const sortedModules = useMemo(() => {
     if (moduleOrder === "default") return MODULES;
@@ -418,6 +479,63 @@ function AppInner() {
   useEffect(() => {
     const stored = JSON.parse(localStorage.getItem(SKILLS_STORAGE_KEY) ?? "{}") as Record<string, number>;
     if (!stored["maths"]) { stored["maths"] = Date.now(); localStorage.setItem(SKILLS_STORAGE_KEY, JSON.stringify(stored)); }
+  }, []);
+
+  // Open settings: compute position from nav direction, or restore pinned position
+  const openSettings = useCallback(() => {
+    const pinnedPos = settingsPinnedRef.current
+      ? loadLS<{ x: number; y: number } | null>("petra-settings-pos", null)
+      : null;
+    setSettingsPos(pinnedPos ?? computeDefaultSettingsPos(navPositionRef.current));
+    setSettingsOpen(true);
+  }, []);
+
+  // When navPosition changes while settings open + not pinned, reposition
+  useEffect(() => {
+    if (settingsOpen && !settingsPinned) {
+      setSettingsPos(computeDefaultSettingsPos(navPosition));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [navPosition]);
+
+  // Let modules request settings open
+  useEffect(() => {
+    return onRequestOpenSettings(openSettings);
+  }, [openSettings]);
+
+  // ── Drag logic ──────────────────────────────────────────────────────────────
+  const dragState = useRef({ mouseX: 0, mouseY: 0, posX: 0, posY: 0 });
+
+  const handleSettingsHeaderPointerDown = useCallback((e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    dragState.current = {
+      mouseX: e.clientX,
+      mouseY: e.clientY,
+      posX:   settingsPosRef.current.x,
+      posY:   settingsPosRef.current.y,
+    };
+
+    const onMove = (ev: PointerEvent) => {
+      const nx = Math.max(0, Math.min(window.innerWidth  - SETTINGS_W - 4, dragState.current.posX + ev.clientX - dragState.current.mouseX));
+      const ny = Math.max(0, Math.min(window.innerHeight - 80,              dragState.current.posY + ev.clientY - dragState.current.mouseY));
+      setSettingsPos({ x: nx, y: ny });
+    };
+
+    const onUp = (ev: PointerEvent) => {
+      const nx = Math.max(0, Math.min(window.innerWidth  - SETTINGS_W - 4, dragState.current.posX + ev.clientX - dragState.current.mouseX));
+      const ny = Math.max(0, Math.min(window.innerHeight - 80,              dragState.current.posY + ev.clientY - dragState.current.mouseY));
+      const finalPos = { x: nx, y: ny };
+      setSettingsPos(finalPos);
+      if (settingsPinnedRef.current) {
+        localStorage.setItem("petra-settings-pos", JSON.stringify(finalPos));
+      }
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup",   onUp);
+    };
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup",   onUp);
   }, []);
 
   const handleSetActiveId = (id: ModuleId) => {
@@ -431,13 +549,13 @@ function AppInner() {
     setActiveId(id);
   };
 
-  // Click-outside to close unpinned settings
-  const mainRef = useRef<HTMLDivElement>(null);
+  // Click-outside closes unpinned settings
+  const mainRef     = useRef<HTMLDivElement>(null);
   const settingsRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const handler = (e: MouseEvent) => {
       const target = e.target as HTMLElement;
-      const insideMain     = mainRef.current?.contains(target) ?? false;
+      const insideMain     = mainRef.current?.contains(target)     ?? false;
       const insideSettings = settingsRef.current?.contains(target) ?? false;
       if (insideMain && !insideSettings && !settingsPinned) {
         setSettingsOpen(false);
@@ -447,10 +565,12 @@ function AppInner() {
     return () => document.removeEventListener("mousedown", handler);
   }, [settingsPinned]);
 
-  // Padding for capsule
+  // Content padding driven by nav position
   const mainStyle: React.CSSProperties = {
-    paddingBottom: "72px",
-    paddingTop:    "64px",
+    paddingBottom: navPosition === "bottom" ? "80px" : "16px",
+    paddingTop:    navPosition === "top"    ? "128px" : "64px",
+    paddingLeft:   navPosition === "left"   ? "80px" : "0",
+    paddingRight:  navPosition === "right"  ? "80px" : "0",
   };
 
   return (
@@ -463,20 +583,26 @@ function AppInner() {
         </div>
       </main>
 
-      <TopToolbar
-        moduleLabel={active.label}
-      />
+      <TopToolbar moduleLabel={active.label} />
 
-      {/* Settings panel — fixed top-right, rendered at App level so click-outside works */}
+      {/* Settings panel — positioned via drag state, animates from nav direction */}
       <AnimatePresence>
         {settingsOpen && (
-          <div ref={settingsRef} className="fixed top-14 right-4 z-[60]">
+          <div
+            ref={settingsRef}
+            style={{ position: "fixed", left: settingsPos.x, top: settingsPos.y, zIndex: 60 }}
+          >
             <SettingsPanel
               onClose={() => setSettingsOpen(false)}
-              pinned={settingsPinned} setPinned={(v) => { setSettingsPinned(v); localStorage.setItem("petra-settings-pinned", JSON.stringify(v)); }}
-              navPosition={navPosition} setNavPosition={handleSetNavPosition}
-              moduleOrder={moduleOrder} setModuleOrder={handleSetModuleOrder}
+              pinned={settingsPinned}
+              setPinned={(v) => { setSettingsPinned(v); localStorage.setItem("petra-settings-pinned", JSON.stringify(v)); }}
+              navPosition={navPosition}
+              setNavPosition={handleSetNavPosition}
+              moduleOrder={moduleOrder}
+              setModuleOrder={handleSetModuleOrder}
               activeModuleId={activeId}
+              navAnimOrigin={navPosition}
+              onHeaderPointerDown={handleSettingsHeaderPointerDown}
             />
           </div>
         )}
@@ -486,7 +612,8 @@ function AppInner() {
         activeId={activeId}
         setActiveId={handleSetActiveId}
         sortedModules={sortedModules}
-        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenSettings={openSettings}
+        navPosition={navPosition}
       />
     </div>
   );
