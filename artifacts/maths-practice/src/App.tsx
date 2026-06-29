@@ -842,10 +842,10 @@ function NavCapsule({
                 ref={binRef}
                 animate={{ scale: overTarget === "bin" ? 1.1 : 1 }}
                 transition={{ type: "spring", stiffness: 400, damping: 22 }}
-                className={`flex items-center gap-2 px-4 py-2.5 rounded-full select-none transition-colors duration-150 whitespace-nowrap ${
+                className={`w-32 h-9 flex items-center justify-center gap-2 rounded-full select-none border-2 transition-colors duration-150 ${
                   overTarget === "bin"
-                    ? "bg-red-500/20  border-2 border-red-400/80  shadow-[0_0_22px_6px_rgba(239,68,68,0.35)]"
-                    : "bg-red-500/8   border   border-red-400/35  shadow-[0_0_8px_2px_rgba(239,68,68,0.12)]"
+                    ? "bg-red-500/20 border-red-400/80 shadow-[0_0_22px_6px_rgba(239,68,68,0.35)]"
+                    : "bg-red-500/8  border-red-400/30 shadow-[0_0_8px_2px_rgba(239,68,68,0.10)]"
                 }`}
               >
                 <Trash2 className={`w-3.5 h-3.5 flex-shrink-0 transition-colors duration-150 ${overTarget === "bin" ? "text-red-300" : "text-red-400/60"}`} />
@@ -857,10 +857,10 @@ function NavCapsule({
                 ref={folderDropRef}
                 animate={{ scale: overTarget === "folder" ? 1.1 : 1 }}
                 transition={{ type: "spring", stiffness: 400, damping: 22 }}
-                className={`flex items-center gap-2 px-4 py-2.5 rounded-full select-none transition-colors duration-150 whitespace-nowrap ${
+                className={`w-32 h-9 flex items-center justify-center gap-2 rounded-full select-none border-2 transition-colors duration-150 ${
                   overTarget === "folder"
-                    ? "bg-blue-500/20  border-2 border-blue-400/80  shadow-[0_0_22px_6px_rgba(59,130,246,0.35)]"
-                    : "bg-blue-500/8   border   border-blue-400/35  shadow-[0_0_8px_2px_rgba(59,130,246,0.12)]"
+                    ? "bg-blue-500/20 border-blue-400/80 shadow-[0_0_22px_6px_rgba(59,130,246,0.35)]"
+                    : "bg-blue-500/8  border-blue-400/30 shadow-[0_0_8px_2px_rgba(59,130,246,0.10)]"
                 }`}
               >
                 <Folder className={`w-3.5 h-3.5 flex-shrink-0 transition-colors duration-150 ${overTarget === "folder" ? "text-blue-300" : "text-blue-400/60"}`} />
