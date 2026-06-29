@@ -5,8 +5,9 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Flame, Delete, CornerDownLeft } from "lucide-react";
+import { Flame, Delete, CornerDownLeft, MoreVertical } from "lucide-react";
 import { RSVP } from "@/components/RSVP";
+import { requestOpenSettings } from "@/lib/settingsEvents";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -43,7 +44,7 @@ const DIFFICULTY_TIMER_MS = 20000;
 
 // ─── Question Generation ──────────────────────────────────────────────────────
 
-export function generateQuestion(
+function generateQuestion(
   level: Difficulty,
   operation: Operation,
   customDigits = 3
@@ -105,9 +106,6 @@ export function MathsPractice() {
   const [timerProgress, setTimerProgress] = useState(1);
   const [hoveredDiff, setHoveredDiff] = useState<Difficulty | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const capsuleRef = useRef<HTMLDivElement>(null);
-  const [isDragging, setIsDragging] = useState(false);
-  const dragStartRef = useRef({ x: 0, y: 0 });
 
   // ── Init ─────────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -189,37 +187,10 @@ export function MathsPractice() {
   // ── Keyboard bridge ──────────────────────────────────────────────────────
   const handleInputKeyDown = useCallback((e: React.KeyboardEvent<HTMLInputElement>) => {
     e.preventDefault();
-    if (e.key === "Backspace") handleKey("⌫");
-    else if (e.key === "Enter") handleKey("↵");
+    if (e.key === "Backspace") handleKey("\u232b");
+    else if (e.key === "Enter") handleKey("\u21b5");
     else if (/^[0-9]$/.test(e.key)) handleKey(e.key);
   }, [handleKey]);
-
-  // ── Click-and-drag on capsule ───────────────────────────────────────────
-  const handleCapsulePointerDown = (e: React.PointerEvent) => {
-    dragStartRef.current = { x: e.clientX, y: e.clientY };
-    setIsDragging(false);
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-  };
-
-  const handleCapsulePointerMove = (e: React.PointerEvent) => {
-    const dx = e.clientX - dragStartRef.current.x;
-    const dy = e.clientY - dragStartRef.current.y;
-    if (Math.sqrt(dx * dx + dy * dy) > 6) setIsDragging(true);
-  };
-
-  const handleCapsulePointerUp = (e: React.PointerEvent) => {
-    if (!isDragging) return;
-    setIsDragging(false);
-
-    const elements = document.elementsFromPoint(e.clientX, e.clientY);
-    const btn = elements.find(el => el.hasAttribute("data-op") || el.hasAttribute("data-diff"));
-    if (btn) {
-      const op = btn.getAttribute("data-op") as Operation | null;
-      const diff = btn.getAttribute("data-diff") as Difficulty | null;
-      if (op) handleOperationChange(op);
-      if (diff) handleDifficultyChange(diff);
-    }
-  };
 
   // ── Render helpers ───────────────────────────────────────────────────────
   const opBtnClass = (active: boolean) =>
@@ -252,24 +223,20 @@ export function MathsPractice() {
       {/* Hidden keyboard input */}
       <input autoFocus value="" onChange={() => {}} onKeyDown={handleInputKeyDown} aria-hidden className="sr-only" readOnly={false} />
 
-      {/* ── Compact score/streak ── */}
-      <div className="w-full max-w-sm flex justify-end gap-4 mb-3 text-xs font-mono text-muted-foreground/30">
-        <span>{score}</span>
-        <span className={streak >= 3 ? "text-amber-500" : ""}>
-          {streak >= 3 && <Flame className="w-3 h-3 inline fill-amber-500 mr-0.5" />}
-          {streak}
-        </span>
-      </div>
+      {/* ── Inline floating capsules row ── */}
+      <div className="flex justify-center items-center gap-2 mb-6">
 
-      {/* ── Floating control capsule ── */}
-      <div className="flex justify-center mb-6">
-        <div
-          ref={capsuleRef}
-          className="relative inline-flex items-center bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-full px-2 py-1.5 shadow-[0_4px_24px_rgba(0,0,0,0.4),0_0_0_1px_rgba(255,255,255,0.03)]"
-          onPointerDown={handleCapsulePointerDown}
-          onPointerMove={handleCapsulePointerMove}
-          onPointerUp={handleCapsulePointerUp}
-        >
+        {/* Score/streak capsule */}
+        <div className="bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-full px-3 py-1.5 shadow-[0_4px_24px_rgba(0,0,0,0.4),0_0_0_1px_rgba(255,255,255,0.03)] flex items-center gap-2">
+          <span className="text-[10px] font-mono text-muted-foreground/40">{score}</span>
+          <span className={`text-[10px] font-mono ${streak >= 3 ? "text-amber-500" : "text-muted-foreground/40"}`}>
+            {streak >= 3 && <Flame className="w-2.5 h-2.5 inline fill-amber-500 mr-0.5" />}
+            {streak}
+          </span>
+        </div>
+
+        {/* Operations capsule */}
+        <div className="relative inline-flex items-center bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-full px-2 py-1.5 shadow-[0_4px_24px_rgba(0,0,0,0.4),0_0_0_1px_rgba(255,255,255,0.03)]">
           {/* Operations */}
           <div className="flex gap-0.5">
             {OPERATIONS.map(op => (
@@ -277,16 +244,13 @@ export function MathsPractice() {
                 key={op}
                 data-op={op}
                 data-testid={`btn-operation-${op}`}
-                onClick={() => !isDragging && handleOperationChange(op)}
+                onClick={() => handleOperationChange(op)}
                 className={opBtnClass(operation === op)}
               >
                 {OP_LABEL[op]}
               </button>
             ))}
           </div>
-
-          {/* Divider */}
-          <div className="w-px h-5 bg-white/10 mx-1.5 flex-shrink-0" />
 
           {/* Difficulty — slides out */}
           <AnimatePresence>
@@ -296,15 +260,18 @@ export function MathsPractice() {
                 animate={{ x: 0, opacity: 1, scale: 1 }}
                 exit={{ x: 20, opacity: 0, scale: 0.95 }}
                 transition={{ duration: 0.25, ease: "easeOut" }}
-                className="flex items-center gap-0.5"
+                className="flex items-center gap-0.5 ml-1"
                 onMouseEnter={resetDifficultyTimer}
               >
+                {/* Divider between ops and diff */}
+                <div className="w-px h-5 bg-white/10 mx-0.5 flex-shrink-0" />
+
                 {(["easy", "medium", "hard", "custom"] as Difficulty[]).map(level => (
                   <div key={level} className="relative">
                     <button
                       data-diff={level}
                       data-testid={`btn-difficulty-${level}`}
-                      onClick={() => !isDragging && handleDifficultyChange(level)}
+                      onClick={() => handleDifficultyChange(level)}
                       onMouseEnter={() => { setHoveredDiff(level); resetDifficultyTimer(); }}
                       onMouseLeave={() => setHoveredDiff(null)}
                       className={diffBtnClass(difficulty === level)}
@@ -354,6 +321,15 @@ export function MathsPractice() {
             </div>
           )}
         </div>
+
+        {/* ⋮ Settings capsule */}
+        <button
+          onClick={requestOpenSettings}
+          className="bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-full px-2.5 py-1.5 shadow-[0_4px_24px_rgba(0,0,0,0.4),0_0_0_1px_rgba(255,255,255,0.03)] text-muted-foreground/50 hover:text-foreground transition-colors duration-200 flex items-center justify-center"
+          aria-label="Open settings"
+        >
+          <MoreVertical className="w-4 h-4" />
+        </button>
       </div>
 
       {/* ── Question display ── */}
@@ -439,7 +415,6 @@ export function MathsPractice() {
       <div className="w-full max-w-sm mt-8 pb-4">
         <RSVP
           text="Mental arithmetic practice. Addition, subtraction, multiplication, and division. Pick a difficulty. Type your answer. Build your streak."
-          wpm={220}
           className="opacity-40 hover:opacity-70 transition-opacity duration-300"
         />
       </div>

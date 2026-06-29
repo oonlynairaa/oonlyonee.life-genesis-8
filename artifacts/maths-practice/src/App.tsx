@@ -5,10 +5,11 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import {
   Hash, BrainCircuit, Lightbulb, ScrollText, Compass,
   Landmark, Mic, Dumbbell, BarChart2, Wallet, Clock,
-  Globe, Layers, Settings, X, Pin, PinOff, MoreVertical,
+  Globe, Layers, Settings, X, Pin, PinOff,
 } from "lucide-react";
 import { RSVPProvider, useRSVP } from "@/contexts/RSVPContext";
 import { logActivity } from "@/lib/activityLog";
+import { onRequestOpenSettings } from "@/lib/settingsEvents";
 
 // ─── Module Registry ──────────────────────────────────────────────────────────
 import { MathsPractice }          from "@/modules/Maths";
@@ -99,51 +100,90 @@ function SegOpt({ value, current, onSet, label }: { value: string; current: stri
   );
 }
 
-// ─── RSVP Quick Panel ──────────────────────────────────────────────────────────
+// ─── RSVP section inside Settings panel ─────────────────────────────────────────
 
-function RSVPQuickPanel({ onClose }: { onClose: () => void }) {
+function SettingsRSVPSection({
+  rowClass, selectClass,
+}: {
+  rowClass: string; selectClass: string;
+}) {
   const {
-    wpm, chunkSize, introEnabled, introDuration,
-    setWpm, setChunkSize, setIntroEnabled, setIntroDuration,
+    enabled, wpm, chunkSize, introEnabled, introDuration,
+    setEnabled, setWpm, setChunkSize, setIntroEnabled, setIntroDuration,
   } = useRSVP();
+  const [expanded, setExpanded] = useState(false);
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: -4, scale: 0.98 }}
-      animate={{ opacity: 1, y: 0,  scale: 1 }}
-      exit={{  opacity: 0, y: -4, scale: 0.98 }}
-      transition={{ duration: 0.14 }}
-      className="absolute top-full mt-2 right-0 w-56 bg-background/95 backdrop-blur-xl border border-border/60 rounded-2xl shadow-2xl shadow-black/50 p-2.5 z-50"
-    >
-      <div className="flex flex-col gap-2">
-        <div className="flex items-center justify-between gap-3 px-1">
-          <span className="text-[10px] text-muted-foreground/60">Speed</span>
-          <select value={wpm} onChange={(e) => setWpm(Number(e.target.value))}
-            className="bg-secondary border border-border rounded-md text-[10px] font-mono text-foreground px-1.5 py-0.5 outline-none cursor-pointer">
-            {WPM_OPTIONS.map((v) => <option key={v} value={v}>{v} wpm</option>)}
-          </select>
+    <>
+      <div
+        className={rowClass}
+        onDoubleClick={() => setExpanded(!expanded)}
+        title="Double-click to expand RSVP settings"
+      >
+        <div className="flex flex-col gap-0.5">
+          <span className={`text-xs font-semibold font-mono ${enabled ? "text-foreground" : "text-muted-foreground"}`}>RSVP</span>
+          <span className="text-[10px] text-muted-foreground/60">{enabled ? "Rapid text display on" : "Display hints hidden"}</span>
         </div>
-        <div className="flex items-center justify-between gap-3 px-1">
-          <span className="text-[10px] text-muted-foreground/60">Display</span>
-          <select value={chunkSize} onChange={(e) => setChunkSize(Number(e.target.value))}
-            className="bg-secondary border border-border rounded-md text-[10px] font-mono text-foreground px-1.5 py-0.5 outline-none cursor-pointer">
-            {CHUNK_OPTIONS.map((v) => <option key={v} value={v}>{v} {v === 1 ? "word" : "words"}</option>)}
-          </select>
-        </div>
-        <div className="border-t border-border/30 my-0.5" />
-        <div className="flex items-center justify-between gap-3 px-1">
-          <span className="text-[10px] text-muted-foreground/60">Intro</span>
-          <PillToggle value={introEnabled} onChange={setIntroEnabled} />
-        </div>
-        <div className="flex items-center justify-between gap-3 px-1">
-          <span className="text-[10px] text-muted-foreground/60">Duration</span>
-          <select value={introDuration} onChange={(e) => setIntroDuration(Number(e.target.value))} disabled={!introEnabled}
-            className={`bg-secondary border border-border rounded-md text-[10px] font-mono text-foreground px-1.5 py-0.5 outline-none cursor-pointer ${introEnabled ? "" : "opacity-30 pointer-events-none"}`}>
-            {DURATION_OPTIONS.map((v) => <option key={v} value={v}>{v}s</option>)}
-          </select>
-        </div>
+        <PillToggle value={enabled} onChange={setEnabled} />
       </div>
-    </motion.div>
+
+      <AnimatePresence>
+        {expanded && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{  height: 0, opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            className="overflow-hidden"
+          >
+            <div className="flex flex-col gap-1 pt-1 pb-0.5">
+              {/* Speed */}
+              <div className={rowClass}>
+                <div className="flex flex-col gap-0.5">
+                  <span className={`text-xs font-semibold font-mono ${enabled ? "text-foreground" : "text-muted-foreground"}`}>Speed</span>
+                  <span className="text-[10px] text-muted-foreground/60">Words per minute</span>
+                </div>
+                <select value={wpm} onChange={(e) => setWpm(Number(e.target.value))} disabled={!enabled} className={selectClass} data-testid="select-wpm">
+                  {WPM_OPTIONS.map((v) => <option key={v} value={v}>{v} wpm</option>)}
+                </select>
+              </div>
+
+              {/* Chunk */}
+              <div className={rowClass}>
+                <div className="flex flex-col gap-0.5">
+                  <span className={`text-xs font-semibold font-mono ${enabled ? "text-foreground" : "text-muted-foreground"}`}>Display</span>
+                  <span className="text-[10px] text-muted-foreground/60">Words shown at once</span>
+                </div>
+                <select value={chunkSize} onChange={(e) => setChunkSize(Number(e.target.value))} disabled={!enabled} className={selectClass} data-testid="select-chunk">
+                  {CHUNK_OPTIONS.map((v) => <option key={v} value={v}>{v} {v === 1 ? "word" : "words"}</option>)}
+                </select>
+              </div>
+
+              {/* Intro toggle */}
+              <div className={`flex items-center justify-between gap-4 py-2.5 px-3 rounded-lg transition-all duration-300 opacity-40 hover:opacity-80 ${enabled && introEnabled ? "shadow-[0_0_10px_2px] shadow-primary/20 ring-1 ring-primary/25" : ""}`}>
+                <div className="flex flex-col gap-0.5">
+                  <span className={`text-xs font-semibold font-mono ${enabled && introEnabled ? "text-foreground" : "text-muted-foreground"}`}>Intro</span>
+                  <span className="text-[10px] text-muted-foreground/60">{introEnabled ? "Typewriter before flash" : "Jump straight to flash"}</span>
+                </div>
+                <PillToggle value={introEnabled} onChange={setIntroEnabled} disabled={!enabled} />
+              </div>
+
+              {/* Intro duration */}
+              <div className={`flex items-center justify-between gap-4 py-2.5 px-3 rounded-lg transition-all duration-300 opacity-40 hover:opacity-80 ${enabled && introEnabled ? "shadow-[0_0_10px_2px] shadow-primary/20 ring-1 ring-primary/25" : ""}`}>
+                <div className="flex flex-col gap-0.5">
+                  <span className={`text-xs font-semibold font-mono ${enabled && introEnabled ? "text-foreground" : "text-muted-foreground"}`}>Duration</span>
+                  <span className="text-[10px] text-muted-foreground/60">Typewriter display time</span>
+                </div>
+                <select value={introDuration} onChange={(e) => setIntroDuration(Number(e.target.value))} disabled={!enabled || !introEnabled}
+                  className={`bg-secondary border border-border rounded-md text-xs font-mono text-foreground px-2 py-1 outline-none cursor-pointer hover:border-primary/40 transition-colors duration-200 ${enabled && introEnabled ? "opacity-100" : "opacity-40 pointer-events-none"}`}>
+                  {DURATION_OPTIONS.map((v) => <option key={v} value={v}>{v}s</option>)}
+                </select>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </>
   );
 }
 
@@ -255,59 +295,8 @@ function SettingsPanel({
 
         <div className="border-t border-border/40 my-1" />
 
-        {/* RSVP Toggle */}
-        <div className={rowClass}>
-          <div className="flex flex-col gap-0.5">
-            <span className={`text-xs font-semibold font-mono ${enabled ? "text-foreground" : "text-muted-foreground"}`}>RSVP</span>
-            <span className="text-[10px] text-muted-foreground/60">{enabled ? "Rapid text display on" : "Display hints hidden"}</span>
-          </div>
-          <PillToggle value={enabled} onChange={setEnabled} />
-        </div>
-
-        {/* Speed */}
-        <div className={rowClass}>
-          <div className="flex flex-col gap-0.5">
-            <span className={`text-xs font-semibold font-mono ${enabled ? "text-foreground" : "text-muted-foreground"}`}>Speed</span>
-            <span className="text-[10px] text-muted-foreground/60">Words per minute</span>
-          </div>
-          <select value={wpm} onChange={(e) => setWpm(Number(e.target.value))} disabled={!enabled} className={selectClass} data-testid="select-wpm">
-            {WPM_OPTIONS.map((v) => <option key={v} value={v}>{v} wpm</option>)}
-          </select>
-        </div>
-
-        {/* Chunk */}
-        <div className={rowClass}>
-          <div className="flex flex-col gap-0.5">
-            <span className={`text-xs font-semibold font-mono ${enabled ? "text-foreground" : "text-muted-foreground"}`}>Display</span>
-            <span className="text-[10px] text-muted-foreground/60">Words shown at once</span>
-          </div>
-          <select value={chunkSize} onChange={(e) => setChunkSize(Number(e.target.value))} disabled={!enabled} className={selectClass} data-testid="select-chunk">
-            {CHUNK_OPTIONS.map((v) => <option key={v} value={v}>{v} {v === 1 ? "word" : "words"}</option>)}
-          </select>
-        </div>
-
-        <div className="border-t border-border/40 my-0.5" />
-
-        {/* Intro toggle */}
-        <div className={`flex items-center justify-between gap-4 py-2.5 px-3 rounded-lg transition-all duration-300 opacity-40 hover:opacity-80 ${enabled && introEnabled ? "shadow-[0_0_10px_2px] shadow-primary/20 ring-1 ring-primary/25" : ""}`}>
-          <div className="flex flex-col gap-0.5">
-            <span className={`text-xs font-semibold font-mono ${enabled && introEnabled ? "text-foreground" : "text-muted-foreground"}`}>Intro</span>
-            <span className="text-[10px] text-muted-foreground/60">{introEnabled ? "Typewriter before flash" : "Jump straight to flash"}</span>
-          </div>
-          <PillToggle value={introEnabled} onChange={setIntroEnabled} disabled={!enabled} />
-        </div>
-
-        {/* Intro duration */}
-        <div className={`flex items-center justify-between gap-4 py-2.5 px-3 rounded-lg transition-all duration-300 opacity-40 hover:opacity-80 ${enabled && introEnabled ? "shadow-[0_0_10px_2px] shadow-primary/20 ring-1 ring-primary/25" : ""}`}>
-          <div className="flex flex-col gap-0.5">
-            <span className={`text-xs font-semibold font-mono ${enabled && introEnabled ? "text-foreground" : "text-muted-foreground"}`}>Duration</span>
-            <span className="text-[10px] text-muted-foreground/60">Typewriter display time</span>
-          </div>
-          <select value={introDuration} onChange={(e) => setIntroDuration(Number(e.target.value))} disabled={!enabled || !introEnabled}
-            className={`bg-secondary border border-border rounded-md text-xs font-mono text-foreground px-2 py-1 outline-none cursor-pointer hover:border-primary/40 transition-colors duration-200 ${enabled && introEnabled ? "opacity-100" : "opacity-40 pointer-events-none"}`}>
-            {DURATION_OPTIONS.map((v) => <option key={v} value={v}>{v}s</option>)}
-          </select>
-        </div>
+        {/* RSVP Toggle — double-click to expand subsets */}
+        <SettingsRSVPSection rowClass={rowClass} selectClass={selectClass} />
       </div>
     </motion.div>
   );
@@ -317,13 +306,8 @@ function SettingsPanel({
 
 function TopToolbar({
   moduleLabel,
-  rsvpQuickOpen, setRsvpQuickOpen,
-  onOpenSettings,
 }: {
-  moduleLabel:      string;
-  rsvpQuickOpen:    boolean;
-  setRsvpQuickOpen: (v: boolean) => void;
-  onOpenSettings:   () => void;
+  moduleLabel: string;
 }) {
   const { enabled, wpm, chunkSize } = useRSVP();
 
@@ -334,29 +318,13 @@ function TopToolbar({
         <span className="text-xs font-semibold text-foreground">{moduleLabel}</span>
       </div>
 
-      {/* RSVP indicator + quick panel */}
+      {/* RSVP value display (read-only) */}
       {enabled && (
-        <div className="pointer-events-auto relative">
-          <AnimatePresence>
-            {rsvpQuickOpen && <RSVPQuickPanel onClose={() => setRsvpQuickOpen(false)} />}
-          </AnimatePresence>
-          <div
-            onDoubleClick={() => setRsvpQuickOpen(!rsvpQuickOpen)}
-            title="Double-click for RSVP quick settings"
-            className="bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-full px-3 py-2 shadow-[0_4px_24px_rgba(0,0,0,0.4),0_0_0_1px_rgba(255,255,255,0.03)] cursor-pointer select-none hover:border-primary/30 transition-colors"
-          >
-            <span className="text-[10px] font-mono text-muted-foreground/70">{wpm}wpm · {chunkSize} {chunkSize === 1 ? "word" : "words"}</span>
-          </div>
+        <div className="pointer-events-auto bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-full px-3 py-2 shadow-[0_4px_24px_rgba(0,0,0,0.4),0_0_0_1px_rgba(255,255,255,0.03)]">
+          <span className="text-[10px] font-mono text-muted-foreground/70">{wpm}wpm · {chunkSize} {chunkSize === 1 ? "word" : "words"}</span>
         </div>
       )}
 
-      {/* Three-dots quick settings trigger */}
-      <button
-        onClick={onOpenSettings}
-        className="pointer-events-auto w-9 h-9 rounded-full flex items-center justify-center bg-background/85 text-muted-foreground/50 border border-white/[0.06] hover:text-foreground shadow-[0_4px_24px_rgba(0,0,0,0.4)] transition-all duration-300"
-      >
-        <MoreVertical className="w-4 h-4" />
-      </button>
     </div>
   );
 }
@@ -437,6 +405,11 @@ function AppInner() {
   const [navPosition,   setNavPosition]   = useState<NavPosition>(() => loadLS("petra-nav-position", "bottom"));
   const [moduleOrder,   setModuleOrder]   = useState<ModuleOrder>(() => loadLS("petra-module-order", "default"));
   const [settingsOpen,  setSettingsOpen]  = useState(false);
+
+  // Listen for module requests to open settings
+  useEffect(() => {
+    return onRequestOpenSettings(() => setSettingsOpen(true));
+  }, []);
   const [settingsPinned,setSettingsPinned]= useState(() => loadLS("petra-settings-pinned", false));
   const [rsvpQuickOpen, setRsvpQuickOpen] = useState(false);
 
@@ -502,8 +475,6 @@ function AppInner() {
 
       <TopToolbar
         moduleLabel={active.label}
-        rsvpQuickOpen={rsvpQuickOpen} setRsvpQuickOpen={setRsvpQuickOpen}
-        onOpenSettings={() => setSettingsOpen(true)}
       />
 
       {/* Settings panel — fixed top-right, rendered at App level so click-outside works */}
