@@ -557,59 +557,29 @@ function NavCapsule({
   settingsOpen:   boolean;
   navPosition:    NavPosition;
 }) {
-  // Hover tooltip — only for utility buttons (⊞, ⚙)
-  const [hoveredId,    setHoveredId]    = useState<string | null>(null);
-  const [hoveredRect,  setHoveredRect]  = useState<DOMRect | null>(null);
-  const [managerOpen,  setManagerOpen]  = useState(false);
-  const capsuleRef   = useRef<HTMLDivElement>(null);
+  const [hoveredId,   setHoveredId]   = useState<string | null>(null);
+  const [hoveredRect, setHoveredRect] = useState<DOMRect | null>(null);
+  const [managerOpen, setManagerOpen] = useState(false);
+  // id of the single item whose drag is currently unlocked (400ms hold)
+  const [draggableId, setDraggableId] = useState<string | null>(null);
+  const capsuleRef    = useRef<HTMLDivElement>(null);
   const isDraggingRef = useRef(false);
-
-  // Long-press state — for module icons
-  const [holdId,    setHoldId]    = useState<string | null>(null);
-  const [holdPhase, setHoldPhase] = useState<"holding" | "ready">("holding");
-  const [holdRect,  setHoldRect]  = useState<DOMRect | null>(null);
-  const holdPhaseRef  = useRef<"holding" | "ready">("holding");
-  holdPhaseRef.current = holdPhase;
   const holdTimerRef  = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pointerStartRef = useRef<{ x: number; y: number } | null>(null);
 
-  const clearHold = useCallback(() => {
-    if (holdTimerRef.current) { clearTimeout(holdTimerRef.current); holdTimerRef.current = null; }
-    setHoldId(null);
-    setHoldPhase("holding");
-    setHoldRect(null);
-    pointerStartRef.current = null;
-  }, []);
-
-  const onModulePointerDown = useCallback((id: string, e: React.PointerEvent) => {
-    if (isDraggingRef.current) return;
-    // Do NOT call setPointerCapture — framer-motion Reorder needs pointer events for drag
-    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    pointerStartRef.current = { x: e.clientX, y: e.clientY };
-    setHoldId(id);
-    setHoldPhase("holding");
-    setHoldRect(rect);
+  // Start a 400ms hold — after which this item becomes draggable
+  const startHold = useCallback((id: string) => {
+    if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
     holdTimerRef.current = setTimeout(() => {
-      setHoldPhase("ready");
-      holdPhaseRef.current = "ready";
-      if ("vibrate" in navigator) navigator.vibrate(12);
-    }, 300);
+      holdTimerRef.current = null;
+      setDraggableId(id);
+      if ("vibrate" in navigator) navigator.vibrate(18);
+    }, 400);
   }, []);
 
-  const onModulePointerMove = useCallback((e: React.PointerEvent) => {
-    // Without capture, this only fires while pointer stays within the button.
-    // Drag cancellation is handled by onDragStart → clearHold on the Reorder.Item.
-    if (!pointerStartRef.current || !holdId) return;
-    const dx = Math.abs(e.clientX - pointerStartRef.current.x);
-    const dy = Math.abs(e.clientY - pointerStartRef.current.y);
-    if (dx > 7 || dy > 7) clearHold();
-  }, [holdId, clearHold]);
-
-  const onModulePointerUp = useCallback((id: string) => {
-    const wasReady = holdPhaseRef.current === "ready";
-    clearHold();
-    if (wasReady && !isDraggingRef.current) setActiveId(id as ModuleId);
-  }, [clearHold, setActiveId]);
+  // Cancel hold without clearing draggableId (drag already started stays active)
+  const cancelHold = useCallback(() => {
+    if (holdTimerRef.current) { clearTimeout(holdTimerRef.current); holdTimerRef.current = null; }
+  }, []);
 
   const isVertical  = navPosition === "left" || navPosition === "right";
   const visibleMods = orderedIds.map(id => MODULES.find(m => m.id === id)).filter(Boolean) as typeof MODULES;
@@ -647,13 +617,13 @@ function NavCapsule({
   };
 
   const capsuleClass = isVertical
-    ? "relative flex flex-col items-center gap-1 px-2 py-3 max-h-[calc(100vh-3rem)] overflow-y-auto bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-2xl shadow-[0_8px_40px_rgba(0,0,0,0.55),0_0_0_1px_rgba(255,255,255,0.03)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+    ? "relative flex flex-col items-center gap-1 px-2 py-3 max-h-[calc(100vh-3rem)] bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-2xl shadow-[0_8px_40px_rgba(0,0,0,0.55),0_0_0_1px_rgba(255,255,255,0.03)]"
     : "relative flex flex-row items-center gap-1 px-3 py-2 bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-full shadow-[0_8px_40px_rgba(0,0,0,0.55),0_0_0_1px_rgba(255,255,255,0.03)]";
 
-  const btnBase = "w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 transition-all duration-200 cursor-grab active:cursor-grabbing";
+  const btnBase = "w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 transition-all duration-200";
   const utilBtn = "w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 transition-all duration-200";
 
-  const onHover = (id: string, e: React.MouseEvent | React.FocusEvent) => {
+  const onHover = (id: string, e: React.MouseEvent) => {
     if (isDraggingRef.current) return;
     setHoveredId(id);
     setHoveredRect((e.currentTarget as HTMLElement).getBoundingClientRect());
@@ -681,7 +651,7 @@ function NavCapsule({
           )}
         </AnimatePresence>
 
-        {/* Draggable module icons via framer-motion Reorder */}
+        {/* Module icons — scrollable strip; hold 400ms then drag to reorder */}
         <Reorder.Group
           axis={isVertical ? "y" : "x"}
           values={orderedIds}
@@ -695,38 +665,51 @@ function NavCapsule({
             listStyle: "none",
             padding: 0,
             margin: 0,
+            // Scrollable so swipes don't accidentally reorder when nav is long
+            overflowX: isVertical ? undefined : "auto",
+            overflowY: isVertical ? "auto" : undefined,
+            maxWidth:  isVertical ? undefined : "calc(100vw - 7rem)",
+            maxHeight: isVertical ? "calc(100vh - 6rem)" : undefined,
+            scrollbarWidth: "none",
           }}
         >
-          {visibleMods.map(({ id, label: _label, Icon }) => {
-            const isHeld  = holdId === id;
-            const isReady = isHeld && holdPhase === "ready";
+          {visibleMods.map(({ id, Icon }) => {
+            const isActive    = activeId === id;
+            const isDraggable = draggableId === id;
+            const dragAxis    = isVertical ? "y" as const : "x" as const;
             return (
               <Reorder.Item
                 key={id}
                 value={id}
                 as="div"
-                style={{ flexShrink: 0, position: "relative" }}
-                whileDrag={{ scale: 1.14, zIndex: 999, boxShadow: "0 12px 40px rgba(0,0,0,0.55)", borderRadius: 12 }}
-                onDragStart={() => { isDraggingRef.current = true; clearHold(); }}
-                onDragEnd={() => setTimeout(() => { isDraggingRef.current = false; }, 60)}
+                // Only unlock drag after 400ms hold — otherwise swipe scrolls the strip
+                drag={isDraggable ? dragAxis : false}
+                style={{
+                  flexShrink: 0,
+                  position: "relative",
+                  // When not draggable: let browser handle swipe as scroll
+                  touchAction: isDraggable ? "none" : (isVertical ? "pan-y" : "pan-x"),
+                }}
+                whileDrag={{ scale: 1.15, zIndex: 999, boxShadow: "0 12px 40px rgba(0,0,0,0.55)", borderRadius: 12 }}
+                onDragStart={() => { isDraggingRef.current = true; }}
+                onDragEnd={() => { setTimeout(() => { isDraggingRef.current = false; }, 60); setDraggableId(null); }}
+                onMouseEnter={(e) => { if (!isDraggingRef.current) { setHoveredId(id); setHoveredRect((e.currentTarget as HTMLElement).getBoundingClientRect()); } }}
+                onMouseLeave={onLeave}
               >
                 <button
+                  onClick={() => { if (!isDraggingRef.current) setActiveId(id as ModuleId); }}
+                  onPointerDown={() => startHold(id)}
+                  onPointerUp={cancelHold}
+                  onPointerLeave={() => { cancelHold(); }}
+                  onPointerCancel={() => { cancelHold(); setDraggableId(null); }}
                   data-testid={`nav-${id}`}
-                  onPointerDown={(e) => onModulePointerDown(id, e)}
-                  onPointerMove={onModulePointerMove}
-                  onPointerUp={() => onModulePointerUp(id)}
-                  onPointerLeave={clearHold}
-                  onPointerCancel={clearHold}
-                  className={`${btnBase} transition-all duration-150 ${
-                    activeId === id
+                  className={`${btnBase} ${
+                    isActive
                       ? "bg-primary text-primary-foreground shadow-md shadow-primary/40"
-                      : isReady
-                        ? "bg-white/[0.12] text-foreground ring-1 ring-white/20 shadow-md shadow-white/10"
-                        : isHeld
-                          ? "bg-white/[0.06] text-foreground/70"
-                          : "text-muted-foreground/50 hover:bg-white/[0.07] hover:text-foreground"
+                      : isDraggable
+                        ? "bg-white/[0.1] text-foreground ring-1 ring-white/[0.15] cursor-grabbing"
+                        : "text-muted-foreground/50 hover:bg-white/[0.07] hover:text-foreground cursor-pointer"
                   }`}
-                  style={isReady ? { filter: "drop-shadow(0 0 6px rgba(255,255,255,0.35))" } : undefined}
                 >
                   <JiggleIcon Icon={Icon} />
                 </button>
@@ -777,7 +760,7 @@ function NavCapsule({
         </div>
       </div>
 
-      {/* Hover tooltip — utility buttons only */}
+      {/* Hover tooltip — all icons (desktop) */}
       <AnimatePresence>
         {hoveredId && hoveredRect && tooltipLabel && (
           <NavTooltip
@@ -787,22 +770,6 @@ function NavCapsule({
             navPosition={navPosition}
           />
         )}
-      </AnimatePresence>
-
-      {/* Hold tooltip — module icons */}
-      <AnimatePresence>
-        {holdId && holdRect && (() => {
-          const mod = MODULES.find(m => m.id === holdId);
-          return mod ? (
-            <NavHoldTooltip
-              key={holdId}
-              label={mod.label}
-              phase={holdPhase}
-              rect={holdRect}
-              navPosition={navPosition}
-            />
-          ) : null;
-        })()}
       </AnimatePresence>
     </div>
   );
