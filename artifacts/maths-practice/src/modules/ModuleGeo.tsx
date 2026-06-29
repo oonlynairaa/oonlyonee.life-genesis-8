@@ -345,12 +345,6 @@ export function ModuleGeo() {
   return (
     <div className="min-h-full flex flex-col py-10 px-8 gap-8 max-w-3xl mx-auto w-full">
 
-      {/* Header */}
-      <div className="flex flex-col gap-1">
-        <h2 className="text-2xl font-bold font-mono tracking-tight text-foreground/80">Navigate</h2>
-        <p className="text-xs text-muted-foreground/50 font-mono uppercase tracking-widest">Explore the world</p>
-      </div>
-
       {/* Main tabs */}
       <div className="flex gap-1 bg-secondary/40 rounded-xl p-1 w-fit">
         {TABS.map(({ id, label, Icon }) => (

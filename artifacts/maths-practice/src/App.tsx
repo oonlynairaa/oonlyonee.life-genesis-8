@@ -44,24 +44,25 @@ export type ModuleOrder  = "default" | "recent";
 const MODULES: {
   id: ModuleId;
   label: string;
+  description: string;
   Icon: React.ComponentType<{ className?: string }>;
   Component: React.ComponentType;
 }[] = [
-  { id: "spider",        label: "Brain Map",    Icon: SpiderIcon,   Component: ModuleSpider },
-  { id: "maths",         label: "Maths",        Icon: Hash,         Component: MathsPractice },
-  { id: "music",         label: "Music",        Icon: Music2,       Component: ModuleMusic },
-  { id: "memory",        label: "Memory",       Icon: BrainCircuit, Component: ModuleB },
-  { id: "logic",         label: "Logic",        Icon: Lightbulb,    Component: ModuleC },
-  { id: "news",          label: "Patch",        Icon: ScrollText,   Component: ModuleNews },
-  { id: "geography",     label: "Navigate",     Icon: Compass,      Component: ModuleGeo },
-  { id: "politics",      label: "Politics",     Icon: Landmark,     Component: ModulePolitics },
-  { id: "transcription", label: "Voice",        Icon: Mic,          Component: ModuleTranscription },
-  { id: "exercise",      label: "Exercise",     Icon: Dumbbell,     Component: ModuleExercise },
-  { id: "finance",       label: "Finance",      Icon: Wallet,       Component: ModuleFinance },
-  { id: "history",       label: "Activity Log", Icon: Clock,        Component: ModuleHistory },
-  { id: "worldhistory",  label: "History",      Icon: Globe,        Component: ModuleWorldHistory },
-  { id: "sheet",         label: "Sheet",        Icon: Layers,       Component: ModuleSheet },
-  { id: "skills",        label: "Skills",       Icon: BarChart2,    Component: ModuleSkills },
+  { id: "spider",        label: "Brain Map",    description: "Visual map of all your practiced skills and how they connect across modules.",                                                Icon: SpiderIcon,   Component: ModuleSpider },
+  { id: "maths",         label: "Maths",        description: "Arithmetic practice — addition, subtraction, multiplication and division across configurable difficulty levels.",           Icon: Hash,         Component: MathsPractice },
+  { id: "music",         label: "Music",        description: "Ambient sound generator. Choose a mood and let it run in the background while you work.",                                   Icon: Music2,       Component: ModuleMusic },
+  { id: "memory",        label: "Memory",       description: "Train your working memory with sequences, patterns and recall exercises designed to sharpen short-term retention.",         Icon: BrainCircuit, Component: ModuleB },
+  { id: "logic",         label: "Logic",        description: "Sharpen your reasoning with deductive puzzles, pattern recognition and logical inference problems.",                        Icon: Lightbulb,    Component: ModuleC },
+  { id: "news",          label: "Patch",        description: "Latest updates, improvements and fixes. Track what has changed and what is coming next across all modules.",               Icon: ScrollText,   Component: ModuleNews },
+  { id: "geography",     label: "Navigate",     description: "Explore the world. Flags, capitals, rivers and borders — built for anyone who wants to know the map by heart.",            Icon: Compass,      Component: ModuleGeo },
+  { id: "politics",      label: "Politics",     description: "Understand systems of government, parties, elections and policy. Critical thinking about how decisions are made.",         Icon: Landmark,     Component: ModulePolitics },
+  { id: "transcription", label: "Voice",        description: "Ambient voice transcription that maps your most-spoken words privately — so you can see your real vocabulary and fill gaps.", Icon: Mic,        Component: ModuleTranscription },
+  { id: "exercise",      label: "Exercise",     description: "Structured movement practice. Log gym sessions and calisthenics with progressive tracking.",                               Icon: Dumbbell,     Component: ModuleExercise },
+  { id: "finance",       label: "Finance",      description: "Receipt tracker. Log expenses, view category breakdowns and review your monthly spending at a glance.",                    Icon: Wallet,       Component: ModuleFinance },
+  { id: "history",       label: "Activity Log", description: "A chronological log of everything you have done across all modules — your full practice history.",                         Icon: Clock,        Component: ModuleHistory },
+  { id: "worldhistory",  label: "History",      description: "World and country history — timelines, events and context spanning from ancient civilisations to the present.",            Icon: Globe,        Component: ModuleWorldHistory },
+  { id: "sheet",         label: "Sheet",        description: "A clean writing surface. Notes, tables and sketches — persistent and always at hand.",                                     Icon: Layers,       Component: ModuleSheet },
+  { id: "skills",        label: "Skills",       description: "Retention tracker across all modules. See which skills are sharp and which need revisiting.",                              Icon: BarChart2,    Component: ModuleSkills },
 ];
 
 const WPM_OPTIONS      = [80, 120, 160, 200, 250, 300, 350, 400];
@@ -327,13 +328,64 @@ function SettingsPanel({
   );
 }
 
+// ─── Hint Overlay — split-reveal per word ─────────────────────────────────────
+
+function HintOverlay({ text }: { text: string }) {
+  const words = text.split(" ");
+  return (
+    <div className="fixed inset-0 flex items-center justify-center z-30 pointer-events-none px-10">
+      <p className="max-w-sm text-center leading-relaxed">
+        {words.map((word, i) => (
+          <motion.span
+            key={i}
+            initial={{ clipPath: "inset(0 50% 0 50%)", opacity: 0 }}
+            animate={{ clipPath: "inset(0 0% 0 0%)",  opacity: 1 }}
+            exit={{   clipPath: "inset(0 50% 0 50%)", opacity: 0 }}
+            transition={{ delay: i * 0.036, duration: 0.26, ease: [0.16, 1, 0.3, 1] }}
+            className="inline-block mr-[0.24em] text-sm font-mono text-foreground/40"
+          >
+            {word}
+          </motion.span>
+        ))}
+      </p>
+    </div>
+  );
+}
+
 // ─── Top Toolbar ──────────────────────────────────────────────────────────────
 
-function TopToolbar({ moduleLabel }: { moduleLabel: string }) {
+function TopToolbar({
+  moduleLabel, hintOpen, onTitleClick,
+}: {
+  moduleLabel:  string;
+  hintOpen:     boolean;
+  onTitleClick: () => void;
+}) {
   return (
     <div className="fixed top-4 left-0 right-0 z-40 flex items-center justify-center px-4 pointer-events-none">
-      <div className="pointer-events-auto bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-full px-4 py-2 shadow-[0_4px_24px_rgba(0,0,0,0.4),0_0_0_1px_rgba(255,255,255,0.03)]">
-        <span className="text-xs font-semibold text-foreground">{moduleLabel}</span>
+      <div className="flex items-center gap-2">
+        {/* ? capsule — appears to the left when hint is open */}
+        <AnimatePresence>
+          {hintOpen && (
+            <motion.div
+              initial={{ opacity: 0, x: 8, scale: 0.88 }}
+              animate={{ opacity: 1, x: 0, scale: 1 }}
+              exit={{   opacity: 0, x: 8, scale: 0.88 }}
+              transition={{ duration: 0.16, ease: "easeOut" }}
+              className="pointer-events-auto bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-full px-3 py-2 shadow-[0_4px_24px_rgba(0,0,0,0.35)]"
+            >
+              <span className="text-xs font-mono text-muted-foreground/50 select-none">?</span>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Title capsule */}
+        <button
+          onClick={onTitleClick}
+          className="pointer-events-auto bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-full px-4 py-2 shadow-[0_4px_24px_rgba(0,0,0,0.4),0_0_0_1px_rgba(255,255,255,0.03)] transition-all duration-150 hover:bg-background/95 active:scale-[0.97]"
+        >
+          <span className="text-xs font-semibold text-foreground select-none">{moduleLabel}</span>
+        </button>
       </div>
     </div>
   );
@@ -447,6 +499,8 @@ function AppInner() {
   const [settingsOpen,   setSettingsOpen]   = useState(false);
   const [settingsPinned, setSettingsPinned] = useState(() => loadLS("petra-settings-pinned", false));
   const [settingsPos,    setSettingsPos]    = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [hintOpen,       setHintOpen]       = useState(false);
+  const hintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Keep refs in sync for use inside closures
   const settingsPinnedRef = useRef(settingsPinned);
@@ -480,6 +534,27 @@ function AppInner() {
     const stored = JSON.parse(localStorage.getItem(SKILLS_STORAGE_KEY) ?? "{}") as Record<string, number>;
     if (!stored["maths"]) { stored["maths"] = Date.now(); localStorage.setItem(SKILLS_STORAGE_KEY, JSON.stringify(stored)); }
   }, []);
+
+  // ── Hint toggle ─────────────────────────────────────────────────────────────
+  const toggleHint = useCallback(() => {
+    if (hintOpen) {
+      setHintOpen(false);
+      if (hintTimerRef.current) { clearTimeout(hintTimerRef.current); hintTimerRef.current = null; }
+    } else {
+      setHintOpen(true);
+      if (hintTimerRef.current) clearTimeout(hintTimerRef.current);
+      hintTimerRef.current = setTimeout(() => setHintOpen(false), 6500);
+    }
+  }, [hintOpen]);
+
+  // Close hint when module changes
+  useEffect(() => {
+    setHintOpen(false);
+    if (hintTimerRef.current) { clearTimeout(hintTimerRef.current); hintTimerRef.current = null; }
+  }, [activeId]);
+
+  // Cleanup timer on unmount
+  useEffect(() => () => { if (hintTimerRef.current) clearTimeout(hintTimerRef.current); }, []);
 
   // Open settings: compute position from nav direction, or restore pinned position
   const openSettings = useCallback(() => {
@@ -583,7 +658,16 @@ function AppInner() {
         </div>
       </main>
 
-      <TopToolbar moduleLabel={active.label} />
+      <TopToolbar
+        moduleLabel={active.label}
+        hintOpen={hintOpen}
+        onTitleClick={toggleHint}
+      />
+
+      {/* Split-reveal hint overlay */}
+      <AnimatePresence>
+        {hintOpen && <HintOverlay key={active.id} text={active.description} />}
+      </AnimatePresence>
 
       {/* Settings panel — positioned via drag state, animates from nav direction */}
       <AnimatePresence>

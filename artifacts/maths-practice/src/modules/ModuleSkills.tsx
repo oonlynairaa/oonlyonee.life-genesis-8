@@ -205,12 +205,7 @@ export function ModuleSkills() {
       {/* ── Header ── */}
       <div className="px-8 py-6 border-b border-border/30">
         <div className="flex items-start justify-between gap-4">
-          <div>
-            <h1 className="text-xl font-bold tracking-tight text-foreground/80">Skills</h1>
-            <p className="text-xs text-muted-foreground/50 mt-0.5 font-mono">
-              Retention tracker · {practicedCount} active
-            </p>
-          </div>
+          <div />
 
           {/* Average retention badge */}
           {practicedCount > 0 && (

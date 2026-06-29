@@ -6,7 +6,6 @@
 import { useState, useMemo } from "react";
 import { Plus, Trash2, TrendingDown } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
-import { RSVP } from "@/components/RSVP";
 import { logActivity } from "@/lib/activityLog";
 
 // ── Types & storage ───────────────────────────────────────────────────────────
@@ -269,13 +268,6 @@ export function ModuleFinance() {
       {/* ── Header ── */}
       <div className="px-8 py-6 border-b border-border/30">
         <div className="flex items-start justify-between gap-4">
-          <div>
-            <h1 className="text-xl font-bold tracking-tight text-foreground/80">Finance</h1>
-            <p className="text-xs text-muted-foreground/50 mt-0.5 font-mono">
-              Receipt tracker · {monthLabel(thisMonth)}
-            </p>
-          </div>
-
           {/* Month total */}
           <div className="flex flex-col items-end gap-0.5">
             <div className="flex items-center gap-1.5 text-foreground/60">
@@ -288,10 +280,6 @@ export function ModuleFinance() {
           </div>
         </div>
 
-        {/* RSVP */}
-        <div className="mt-4">
-          <RSVP text={RSVP_TEXT} />
-        </div>
       </div>
 
       {/* ── Add form ── */}

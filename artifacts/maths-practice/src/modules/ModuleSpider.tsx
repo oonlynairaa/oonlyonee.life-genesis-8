@@ -363,14 +363,6 @@ export function ModuleSpider() {
 
   return (
     <div className="flex flex-col h-full">
-      {/* ── Header ── */}
-      <div className="px-8 py-5 border-b border-border/30 flex-shrink-0">
-        <h1 className="text-xl font-bold tracking-tight text-foreground/80">Brain Map</h1>
-        <p className="text-xs text-muted-foreground/40 mt-0.5 font-mono">
-          Skill web · all acquired modules and their components
-        </p>
-      </div>
-
       {/* ── Diagram ── */}
       <div ref={containerRef} className="flex-1 overflow-hidden">
         {dims.w > 0 && (

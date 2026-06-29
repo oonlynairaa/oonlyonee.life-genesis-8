@@ -122,13 +122,6 @@ export function ModuleExercise() {
       {/* ── Header ── */}
       <div className="px-8 py-6 border-b border-border/30">
         <div className="flex items-center justify-between gap-4">
-          <div>
-            <h1 className="text-xl font-bold tracking-tight text-foreground/80">Exercise</h1>
-            <p className="text-xs text-muted-foreground/50 mt-0.5 font-mono">
-              Movement practice · strength &amp; skill
-            </p>
-          </div>
-
           {/* Tabs */}
           <div className="flex gap-1 bg-secondary/50 rounded-xl p-1">
             {(["gym", "calisthenics"] as Tab[]).map((t) => (
