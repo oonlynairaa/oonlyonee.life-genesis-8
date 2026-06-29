@@ -329,58 +329,38 @@ function SettingsPanel({
   );
 }
 
-// ─── Hint Overlay — split-reveal per word ─────────────────────────────────────
-
-function HintOverlay({ text }: { text: string }) {
-  const words = text.split(" ");
-  return (
-    <div className="fixed inset-0 flex items-center justify-center z-30 pointer-events-none px-10">
-      <p className="max-w-sm text-center leading-relaxed">
-        {words.map((word, i) => (
-          <motion.span
-            key={i}
-            initial={{ clipPath: "inset(0 50% 0 50%)", opacity: 0 }}
-            animate={{ clipPath: "inset(0 0% 0 0%)",  opacity: 1 }}
-            exit={{   clipPath: "inset(0 50% 0 50%)", opacity: 0 }}
-            transition={{ delay: i * 0.036, duration: 0.26, ease: [0.16, 1, 0.3, 1] }}
-            className="inline-block mr-[0.24em] text-sm font-mono text-foreground/40"
-          >
-            {word}
-          </motion.span>
-        ))}
-      </p>
-    </div>
-  );
-}
-
 // ─── Top Toolbar ──────────────────────────────────────────────────────────────
+// hintState: "closed" → "question" (title click shows ?) → "open" (? click shows RSVP)
 
 function TopToolbar({
-  moduleLabel, hintOpen, onTitleClick,
+  moduleLabel, hintState, onTitleClick, onQuestionClick,
 }: {
-  moduleLabel:  string;
-  hintOpen:     boolean;
-  onTitleClick: () => void;
+  moduleLabel:     string;
+  hintState:       "closed" | "question" | "open";
+  onTitleClick:    () => void;
+  onQuestionClick: () => void;
 }) {
   return (
     <div className="fixed top-4 left-0 right-0 z-40 flex items-center justify-center px-4 pointer-events-none">
       <div className="flex items-center gap-2">
-        {/* ? capsule — appears to the left when hint is open */}
+        {/* ? capsule — click it to reveal RSVP in the module */}
         <AnimatePresence>
-          {hintOpen && (
-            <motion.div
+          {hintState !== "closed" && (
+            <motion.button
+              key="question"
               initial={{ opacity: 0, x: 8, scale: 0.88 }}
               animate={{ opacity: 1, x: 0, scale: 1 }}
               exit={{   opacity: 0, x: 8, scale: 0.88 }}
               transition={{ duration: 0.16, ease: "easeOut" }}
-              className="pointer-events-auto bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-full px-3 py-2 shadow-[0_4px_24px_rgba(0,0,0,0.35)]"
+              onClick={onQuestionClick}
+              className="pointer-events-auto bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-full px-3 py-2 shadow-[0_4px_24px_rgba(0,0,0,0.35)] hover:bg-background/95 active:scale-[0.97] transition-all duration-150"
             >
               <span className="text-xs font-mono text-muted-foreground/50 select-none">?</span>
-            </motion.div>
+            </motion.button>
           )}
         </AnimatePresence>
 
-        {/* Title capsule */}
+        {/* Title capsule — first click shows ?, second click closes */}
         <button
           onClick={onTitleClick}
           className="pointer-events-auto bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-full px-4 py-2 shadow-[0_4px_24px_rgba(0,0,0,0.4),0_0_0_1px_rgba(255,255,255,0.03)] transition-all duration-150 hover:bg-background/95 active:scale-[0.97]"
@@ -500,7 +480,7 @@ function AppInner() {
   const [settingsOpen,   setSettingsOpen]   = useState(false);
   const [settingsPinned, setSettingsPinned] = useState(() => loadLS("petra-settings-pinned", false));
   const [settingsPos,    setSettingsPos]    = useState<{ x: number; y: number }>({ x: 0, y: 0 });
-  const [hintOpen,       setHintOpen]       = useState(false);
+  const [hintState, setHintState] = useState<"closed" | "question" | "open">("closed");
   const hintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Keep refs in sync for use inside closures
@@ -536,21 +516,23 @@ function AppInner() {
     if (!stored["maths"]) { stored["maths"] = Date.now(); localStorage.setItem(SKILLS_STORAGE_KEY, JSON.stringify(stored)); }
   }, []);
 
-  // ── Hint toggle ─────────────────────────────────────────────────────────────
+  // ── Hint: title click → "question", ? click → "open" ────────────────────────
   const toggleHint = useCallback(() => {
-    if (hintOpen) {
-      setHintOpen(false);
-      if (hintTimerRef.current) { clearTimeout(hintTimerRef.current); hintTimerRef.current = null; }
-    } else {
-      setHintOpen(true);
-      if (hintTimerRef.current) clearTimeout(hintTimerRef.current);
-      hintTimerRef.current = setTimeout(() => setHintOpen(false), 6500);
-    }
-  }, [hintOpen]);
+    // title click: closed → show ?, or close if already showing
+    setHintState((s) => s === "closed" ? "question" : "closed");
+    if (hintTimerRef.current) { clearTimeout(hintTimerRef.current); hintTimerRef.current = null; }
+  }, []);
+
+  const openHintContent = useCallback(() => {
+    // ? click: show the RSVP content in the module, start auto-close timer
+    setHintState("open");
+    if (hintTimerRef.current) clearTimeout(hintTimerRef.current);
+    hintTimerRef.current = setTimeout(() => setHintState("closed"), 10000);
+  }, []);
 
   // Close hint when module changes
   useEffect(() => {
-    setHintOpen(false);
+    setHintState("closed");
     if (hintTimerRef.current) { clearTimeout(hintTimerRef.current); hintTimerRef.current = null; }
   }, [activeId]);
 
@@ -650,7 +632,7 @@ function AppInner() {
   };
 
   return (
-    <HintContext.Provider value={hintOpen}>
+    <HintContext.Provider value={hintState === "open"}>
     <div ref={mainRef} className="h-[100dvh] bg-background overflow-hidden relative">
       <main className="absolute inset-0 overflow-y-auto" style={mainStyle}>
         <div className="min-h-full flex flex-col">
@@ -662,14 +644,10 @@ function AppInner() {
 
       <TopToolbar
         moduleLabel={active.label}
-        hintOpen={hintOpen}
+        hintState={hintState}
         onTitleClick={toggleHint}
+        onQuestionClick={openHintContent}
       />
-
-      {/* Split-reveal hint overlay */}
-      <AnimatePresence>
-        {hintOpen && <HintOverlay key={active.id} text={active.description} />}
-      </AnimatePresence>
 
       {/* Settings panel — positioned via drag state, animates from nav direction */}
       <AnimatePresence>
