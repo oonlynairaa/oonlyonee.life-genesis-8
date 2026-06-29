@@ -384,6 +384,23 @@ function NavCapsule({
   navPosition:    NavPosition;
 }) {
   const [hovered, setHovered] = useState<string | null>(null);
+  const capsuleRef = useRef<HTMLDivElement>(null);
+
+  // Mouse wheel over the nav bar cycles through modules
+  useEffect(() => {
+    const el = capsuleRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const delta = Math.sign(e.deltaY || e.deltaX);
+      const ids   = sortedModules.map((m) => m.id);
+      const idx   = ids.indexOf(activeId as string);
+      const next  = Math.max(0, Math.min(ids.length - 1, idx + delta));
+      if (next !== idx) setActiveId(ids[next] as ModuleId);
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [activeId, sortedModules, setActiveId]);
 
   const isVertical = navPosition === "left" || navPosition === "right";
 
@@ -416,7 +433,7 @@ function NavCapsule({
 
   return (
     <div className={`fixed z-50 ${posClass[navPosition]}`}>
-      <div className={containerClass}>
+      <div ref={capsuleRef} className={containerClass}>
         {sortedModules.map(({ id, label, Icon }) => (
           <div
             key={id}

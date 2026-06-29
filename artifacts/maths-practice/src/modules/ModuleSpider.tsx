@@ -1,82 +1,66 @@
-// ─── Spider / Brain Map Module ────────────────────────────────────────────────
-//
-// Radial SVG diagram — spider in centre, modules as first-level nodes,
-// sub-components as second-level nodes.  Purely visual, not interactive.
+// ─── Skill Map Module ─────────────────────────────────────────────────────────
+// Shows a clean spider at rest. Click → full skill web expands.
+// Auto-collapses after 20 s. Skills derived from modules, not module names.
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { RSVP } from "@/components/RSVP";
 import { useHint } from "@/contexts/HintContext";
 
 const DESCRIPTION =
-  "Brain Map — a radial diagram showing every module and its sub-skills. Use it to see how everything you practice connects and where your knowledge has grown.";
+  "Skill Map — the skills you build from each module. Measurable skills are highlighted; others are greyed until they can be tracked.";
 
-// ── Data ──────────────────────────────────────────────────────────────────────
+// ── Skills ────────────────────────────────────────────────────────────────────
+// measurable = score-trackable right now (only Arithmetic via Maths).
+// Everything else is greyed out — built but not yet measurable.
 
-const NODES = [
-  {
-    id: "maths", label: "Maths", hue: 262,
-    subs: ["Addition", "Subtraction", "Multiplication", "Division", "Easy / Med / Hard"],
-  },
-  {
-    id: "memory", label: "Memory", hue: 200,
-    subs: ["Sequences", "Patterns", "Recall"],
-  },
-  {
-    id: "logic", label: "Logic", hue: 45,
-    subs: ["Deductive", "Inductive", "Pattern Recognition"],
-  },
-  {
-    id: "navigate", label: "Navigate", hue: 28,
-    subs: ["World", "Home", "Transport", "Network", "Routes", "Speed Cameras"],
-  },
-  {
-    id: "exercise", label: "Exercise", hue: 150,
-    subs: ["Gym", "Calisthenics", "Push", "Pull", "Legs", "Core", "Skills"],
-  },
-  {
-    id: "voice", label: "Voice", hue: 280,
-    subs: ["Transcription", "Speech"],
-  },
-  {
-    id: "politics", label: "Politics", hue: 0,
-    subs: ["Government", "Policy", "Current Affairs"],
-  },
-  {
-    id: "patch", label: "Patch", hue: 160,
-    subs: ["Updates", "World Events"],
-  },
-  {
-    id: "skills", label: "Skills", hue: 320,
-    subs: ["Retention Bars", "Forgetting Curve", "Practice Streaks"],
-  },
-];
+const SKILLS = [
+  { id: "arithmetic", label: "Arithmetic", hue: 262, measurable: true,  subs: ["Addition", "Subtraction", "Multiplication", "Division"] },
+  { id: "rhythm",     label: "Rhythm",     hue: 175, measurable: false, subs: ["Tempo", "Melody"] },
+  { id: "memory",     label: "Memory",     hue: 200, measurable: false, subs: ["Sequences", "Patterns"] },
+  { id: "reasoning",  label: "Reasoning",  hue:  48, measurable: false, subs: ["Deduction", "Inference"] },
+  { id: "geography",  label: "Geography",  hue: 120, measurable: false, subs: ["Landmarks", "Routes"] },
+  { id: "listening",  label: "Listening",  hue: 280, measurable: false, subs: ["Dictation", "Comprehension"] },
+  { id: "fitness",    label: "Fitness",    hue: 150, measurable: false, subs: ["Strength", "Endurance"] },
+  { id: "finance",    label: "Finance",    hue:  55, measurable: false, subs: ["Budgeting", "Analysis"] },
+  { id: "history",    label: "History",    hue:  25, measurable: false, subs: ["Timeline", "Events"] },
+  { id: "drawing",    label: "Drawing",    hue: 320, measurable: false, subs: ["Freehand", "Composition"] },
+] as const;
 
-// ── Spider body SVG ──────────────────────────────────────────────────────────
+// ── Geometry helpers ──────────────────────────────────────────────────────────
 
-function SpiderSVG({ size = 36 }: { size?: number }) {
+function radialPt(cx: number, cy: number, r: number, deg: number) {
+  const rad = (deg - 90) * (Math.PI / 180);
+  return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) };
+}
+
+function labelAlign(deg: number, pushPx: number): { dx: number; dy: number; anchor: "middle" | "start" | "end" } {
+  const a = ((deg % 360) + 360) % 360;
+  const rad = (a - 90) * (Math.PI / 180);
+  const dx = Math.cos(rad) * pushPx;
+  const dy = Math.sin(rad) * pushPx;
+  const anchor: "middle" | "start" | "end" =
+    dx > 4 ? "start" : dx < -4 ? "end" : "middle";
+  return { dx, dy, anchor };
+}
+
+// ── Spider SVG (centre piece) ─────────────────────────────────────────────────
+
+function SpiderBody({ size = 36 }: { size?: number }) {
   return (
     <svg
-      width={size} height={size}
-      viewBox="0 0 36 36"
-      fill="none"
-      stroke="currentColor"
-      strokeLinecap="round"
-      strokeLinejoin="round"
+      width={size} height={size} viewBox="0 0 36 36"
+      fill="none" stroke="currentColor"
+      strokeLinecap="round" strokeLinejoin="round"
     >
-      {/* abdomen */}
       <ellipse cx="18" cy="22" rx="5.5" ry="6.5" strokeWidth="1.4" />
-      {/* head */}
-      <circle cx="18" cy="13" r="4" strokeWidth="1.4" />
-      {/* eyes */}
-      <circle cx="16.2" cy="12.2" r="0.9" fill="currentColor" stroke="none" />
-      <circle cx="19.8" cy="12.2" r="0.9" fill="currentColor" stroke="none" />
-      {/* legs left */}
+      <circle  cx="18" cy="13" r="4" strokeWidth="1.4" />
+      <circle  cx="16.2" cy="12.2" r="0.9" fill="currentColor" stroke="none" />
+      <circle  cx="19.8" cy="12.2" r="0.9" fill="currentColor" stroke="none" />
       <path d="M13.5 15 Q8 12 4 9"   strokeWidth="1.2" />
       <path d="M13.2 17 Q7 16 3 15"  strokeWidth="1.2" />
       <path d="M13.2 19 Q7 20 3 21"  strokeWidth="1.2" />
       <path d="M13.5 21 Q8 25 5 29"  strokeWidth="1.2" />
-      {/* legs right */}
       <path d="M22.5 15 Q28 12 32 9"  strokeWidth="1.2" />
       <path d="M22.8 17 Q29 16 33 15" strokeWidth="1.2" />
       <path d="M22.8 19 Q29 20 33 21" strokeWidth="1.2" />
@@ -85,22 +69,19 @@ function SpiderSVG({ size = 36 }: { size?: number }) {
   );
 }
 
-// ── Spider icon (sidebar) ────────────────────────────────────────────────────
+// ── Nav-bar icon (exported) ───────────────────────────────────────────────────
 
 export function SpiderIcon({ className }: { className?: string }) {
   return (
     <svg
-      viewBox="0 0 36 36"
-      className={className}
-      fill="none"
-      stroke="currentColor"
-      strokeLinecap="round"
-      strokeLinejoin="round"
+      viewBox="0 0 36 36" className={className}
+      fill="none" stroke="currentColor"
+      strokeLinecap="round" strokeLinejoin="round"
     >
       <ellipse cx="18" cy="22" rx="5.5" ry="6.5" strokeWidth="1.6" />
-      <circle cx="18" cy="13" r="4" strokeWidth="1.6" />
-      <circle cx="16.2" cy="12.2" r="0.9" fill="currentColor" stroke="none" />
-      <circle cx="19.8" cy="12.2" r="0.9" fill="currentColor" stroke="none" />
+      <circle  cx="18" cy="13" r="4" strokeWidth="1.6" />
+      <circle  cx="16.2" cy="12.2" r="0.9" fill="currentColor" stroke="none" />
+      <circle  cx="19.8" cy="12.2" r="0.9" fill="currentColor" stroke="none" />
       <path d="M13.5 15 Q8 12 4 9"   strokeWidth="1.3" />
       <path d="M13.2 17 Q7 16 3 15"  strokeWidth="1.3" />
       <path d="M13.2 19 Q7 20 3 21"  strokeWidth="1.3" />
@@ -113,150 +94,144 @@ export function SpiderIcon({ className }: { className?: string }) {
   );
 }
 
-// ── Diagram ───────────────────────────────────────────────────────────────────
+// ── SVG web ───────────────────────────────────────────────────────────────────
 
-interface Pt { x: number; y: number; }
-
-function toPt(cx: number, cy: number, r: number, angleDeg: number): Pt {
-  const rad = (angleDeg - 90) * (Math.PI / 180);
-  return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) };
-}
-
-function SpiderDiagram({ width, height }: { width: number; height: number }) {
+function SkillWeb({
+  width, height, expanded, onCentreClick,
+}: {
+  width: number; height: number;
+  expanded: boolean;
+  onCentreClick: () => void;
+}) {
   const cx = width  / 2;
   const cy = height / 2;
+  const minD = Math.min(width, height);
+  const R1   = minD * 0.27;   // skill-node ring radius
+  const R2   = minD * 0.43;   // sub-node ring radius
+  const N    = SKILLS.length;
+  const step = 360 / N;
 
-  const R1    = Math.min(width, height) * 0.26;   // module ring
-  const R2    = Math.min(width, height) * 0.44;   // sub-node ring
-  const RINGS = 3;
+  const skillPos = SKILLS.map((_, i) => radialPt(cx, cy, R1, i * step));
 
-  // Web rings
-  const webRings = Array.from({ length: RINGS }, (_, i) =>
-    R1 * 0.55 + i * (R1 * 0.43)
-  );
-
-  const n     = NODES.length;
-  const step  = 360 / n;
-
-  // Build node positions
-  const modulePos = NODES.map((_, i) => toPt(cx, cy, R1, i * step));
-
-  // Sub positions — fan around parent angle
-  const subPos: Pt[][] = NODES.map((node, i) => {
-    const parentAngle = i * step;
-    const spread      = Math.min(22, 110 / node.subs.length);
-    const totalSpread = spread * (node.subs.length - 1);
-    return node.subs.map((_, j) => {
-      const a = parentAngle - totalSpread / 2 + j * spread;
-      return toPt(cx, cy, R2, a);
-    });
+  const subPos = SKILLS.map((skill, i) => {
+    const pa = i * step;
+    const spread  = 13;
+    const half    = ((skill.subs.length - 1) * spread) / 2;
+    return skill.subs.map((_, j) => radialPt(cx, cy, R2, pa - half + j * spread));
   });
+
+  // Web rings (polygon outlines)
+  const RINGS = 4;
+  const webRings = Array.from({ length: RINGS }, (_, ri) => R1 * 0.18 + ri * (R1 * 0.29));
+
+  const ease = [0.16, 1, 0.3, 1];
+  const dur  = 0.65;
 
   return (
     <svg
-      width={width}
-      height={height}
+      width={width} height={height}
       viewBox={`0 0 ${width} ${height}`}
       style={{ display: "block" }}
     >
-      <defs>
-        {/* Radial glow for centre */}
-        <radialGradient id="centreGlow" cx="50%" cy="50%" r="50%">
-          <stop offset="0%"   stopColor="hsl(262 70% 60%)" stopOpacity="0.25" />
-          <stop offset="100%" stopColor="hsl(262 70% 60%)" stopOpacity="0" />
-        </radialGradient>
-      </defs>
-
-      {/* ── Spider web rings ── */}
+      {/* ── Web rings ── */}
       {webRings.map((r, ri) => (
-        <polygon
+        <motion.polygon
           key={ri}
-          points={NODES.map((_, i) => {
-            const p = toPt(cx, cy, r, i * step);
-            return `${p.x},${p.y}`;
-          }).join(" ")}
+          points={SKILLS.map((_, i) => { const p = radialPt(cx, cy, r, i * step); return `${p.x},${p.y}`; }).join(" ")}
           fill="none"
-          stroke="hsl(0 0% 100% / 0.04)"
+          stroke="hsl(0 0% 100% / 0.05)"
           strokeWidth="1"
+          initial={{ opacity: 0, scale: 0 }}
+          animate={{ opacity: expanded ? 1 : 0, scale: expanded ? 1 : 0 }}
+          transition={{ duration: dur, delay: ri * 0.07, ease }}
+          style={{ transformOrigin: `${cx}px ${cy}px` }}
         />
       ))}
 
-      {/* ── Radial spokes from centre to edge ── */}
-      {NODES.map((_, i) => {
-        const outer = toPt(cx, cy, R2 * 1.12, i * step);
+      {/* ── Spokes (centre → edge) ── */}
+      {SKILLS.map((_, i) => {
+        const outer = radialPt(cx, cy, R2 * 1.06, i * step);
         return (
-          <line
+          <motion.line
             key={i}
-            x1={cx} y1={cy}
-            x2={outer.x} y2={outer.y}
+            x1={cx} y1={cy} x2={outer.x} y2={outer.y}
             stroke="hsl(0 0% 100% / 0.04)"
             strokeWidth="1"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: expanded ? 1 : 0 }}
+            transition={{ duration: 0.4, delay: 0.18 + i * 0.04, ease }}
           />
         );
       })}
 
-      {/* ── Lines: module → sub-nodes ── */}
-      {NODES.map((node, i) =>
-        node.subs.map((_, j) => (
+      {/* ── Lines: centre → skill node ── */}
+      {SKILLS.map((skill, i) => (
+        <motion.line
+          key={`cl-${i}`}
+          x1={cx} y1={cy}
+          x2={skillPos[i].x} y2={skillPos[i].y}
+          stroke={skill.measurable
+            ? `hsl(${skill.hue} 60% 55% / 0.55)`
+            : `hsl(0 0% 55% / 0.22)`}
+          strokeWidth={skill.measurable ? 1.8 : 1.2}
+          initial={{ opacity: 0, pathLength: 0 }}
+          animate={{ opacity: expanded ? 1 : 0, pathLength: expanded ? 1 : 0 }}
+          transition={{ duration: 0.55, delay: 0.1 + i * 0.05, ease }}
+        />
+      ))}
+
+      {/* ── Lines: skill node → sub-nodes ── */}
+      {SKILLS.map((skill, i) =>
+        skill.subs.map((_, j) => (
           <motion.line
-            key={`${i}-${j}`}
-            x1={modulePos[i].x} y1={modulePos[i].y}
+            key={`sl-${i}-${j}`}
+            x1={skillPos[i].x} y1={skillPos[i].y}
             x2={subPos[i][j].x} y2={subPos[i][j].y}
-            stroke={`hsl(${node.hue} 55% 50% / 0.25)`}
+            stroke={skill.measurable
+              ? `hsl(${skill.hue} 55% 50% / 0.3)`
+              : `hsl(0 0% 50% / 0.13)`}
             strokeWidth="1"
-            initial={{ opacity: 0, pathLength: 0 }}
-            animate={{ opacity: 1, pathLength: 1 }}
-            transition={{ duration: 0.6, delay: 0.35 + i * 0.06 + j * 0.04 }}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: expanded ? 1 : 0 }}
+            transition={{ duration: 0.4, delay: 0.38 + i * 0.05 + j * 0.03, ease }}
           />
         ))
       )}
 
-      {/* ── Lines: centre → modules ── */}
-      {NODES.map((node, i) => (
-        <motion.line
-          key={`c-${i}`}
-          x1={cx} y1={cy}
-          x2={modulePos[i].x} y2={modulePos[i].y}
-          stroke={`hsl(${node.hue} 60% 55% / 0.40)`}
-          strokeWidth="1.5"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ duration: 0.5, delay: 0.1 + i * 0.06 }}
-        />
-      ))}
-
-      {/* ── Centre glow ── */}
-      <circle cx={cx} cy={cy} r={R1 * 0.35} fill="url(#centreGlow)" />
-
       {/* ── Sub-nodes ── */}
-      {NODES.map((node, i) =>
-        node.subs.map((sub, j) => {
+      {SKILLS.map((skill, i) =>
+        skill.subs.map((sub, j) => {
           const p = subPos[i][j];
+          const subAngle = i * step - (((skill.subs.length - 1) * 13) / 2) + j * 13;
+          const al = labelAlign(subAngle, 13);
           return (
             <motion.g
-              key={`s-${i}-${j}`}
-              initial={{ opacity: 0, scale: 0.5 }}
-              animate={{ opacity: 1, scale: 1 }}
-              transition={{ duration: 0.4, delay: 0.5 + i * 0.06 + j * 0.04 }}
+              key={`sn-${i}-${j}`}
+              initial={{ opacity: 0, scale: 0 }}
+              animate={{ opacity: expanded ? 1 : 0, scale: expanded ? 1 : 0 }}
+              transition={{ duration: 0.35, delay: 0.48 + i * 0.05 + j * 0.03, ease }}
               style={{ transformOrigin: `${p.x}px ${p.y}px` }}
             >
               <circle
-                cx={p.x} cy={p.y} r={4}
-                fill={`hsl(${node.hue} 50% 40% / 0.5)`}
-                stroke={`hsl(${node.hue} 60% 60% / 0.55)`}
+                cx={p.x} cy={p.y} r={3.5}
+                fill={skill.measurable
+                  ? `hsl(${skill.hue} 50% 40% / 0.65)`
+                  : `hsl(0 0% 28% / 0.55)`}
+                stroke={skill.measurable
+                  ? `hsl(${skill.hue} 60% 65% / 0.65)`
+                  : `hsl(0 0% 58% / 0.22)`}
                 strokeWidth="1"
               />
               <text
-                x={p.x}
-                y={p.y}
-                textAnchor="middle"
+                x={p.x + al.dx}
+                y={p.y + al.dy}
+                textAnchor={al.anchor}
                 dominantBaseline="middle"
-                fontSize="8.5"
+                fontSize="7.5"
                 fontFamily="monospace"
-                fill={`hsl(${node.hue} 50% 72%)`}
-                style={{
-                  transform: `translateY(${p.y < cy ? "-13px" : "13px"})`,
-                }}
+                fill={skill.measurable
+                  ? `hsl(${skill.hue} 45% 72%)`
+                  : `hsl(0 0% 48%)`}
               >
                 {sub}
               </text>
@@ -265,101 +240,136 @@ function SpiderDiagram({ width, height }: { width: number; height: number }) {
         })
       )}
 
-      {/* ── Module nodes ── */}
-      {NODES.map((node, i) => {
-        const p  = modulePos[i];
-        const isLeft  = p.x < cx - 20;
-        const isRight = p.x > cx + 20;
+      {/* ── Skill nodes ── */}
+      {SKILLS.map((skill, i) => {
+        const p  = skillPos[i];
+        const al = labelAlign(i * step, 28);
         return (
           <motion.g
-            key={`m-${i}`}
-            initial={{ opacity: 0, scale: 0.3 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ type: "spring", stiffness: 260, damping: 22, delay: 0.15 + i * 0.07 }}
+            key={`sk-${i}`}
+            initial={{ opacity: 0, scale: 0 }}
+            animate={{ opacity: expanded ? 1 : 0, scale: expanded ? 1 : 0 }}
+            transition={{ type: "spring", stiffness: 260, damping: 22, delay: 0.18 + i * 0.06 }}
             style={{ transformOrigin: `${p.x}px ${p.y}px` }}
           >
             {/* halo */}
             <circle
-              cx={p.x} cy={p.y} r={22}
-              fill={`hsl(${node.hue} 60% 30% / 0.12)`}
-              stroke={`hsl(${node.hue} 55% 55% / 0.2)`}
+              cx={p.x} cy={p.y} r={19}
+              fill={skill.measurable
+                ? `hsl(${skill.hue} 60% 30% / 0.14)`
+                : `hsl(0 0% 20% / 0.08)`}
+              stroke={skill.measurable
+                ? `hsl(${skill.hue} 55% 55% / 0.22)`
+                : `hsl(0 0% 50% / 0.12)`}
               strokeWidth="1"
             />
             {/* dot */}
             <circle
               cx={p.x} cy={p.y} r={7}
-              fill={`hsl(${node.hue} 65% 45% / 0.85)`}
-              stroke={`hsl(${node.hue} 70% 70%)`}
+              fill={skill.measurable
+                ? `hsl(${skill.hue} 65% 45% / 0.9)`
+                : `hsl(0 0% 28% / 0.75)`}
+              stroke={skill.measurable
+                ? `hsl(${skill.hue} 70% 72%)`
+                : `hsl(0 0% 58% / 0.35)`}
               strokeWidth="1.5"
             />
             {/* label */}
             <text
-              x={p.x + (isLeft ? -28 : isRight ? 28 : 0)}
-              y={p.y + (p.y < cy - 20 ? -26 : p.y > cy + 20 ? 26 : 0)}
-              textAnchor={isLeft ? "end" : isRight ? "start" : "middle"}
+              x={p.x + al.dx}
+              y={p.y + al.dy}
+              textAnchor={al.anchor}
               dominantBaseline="middle"
-              fontSize="11"
+              fontSize="10.5"
               fontWeight="600"
               fontFamily="monospace"
-              fill={`hsl(${node.hue} 60% 78%)`}
+              fill={skill.measurable
+                ? `hsl(${skill.hue} 60% 82%)`
+                : `hsl(0 0% 50%)`}
             >
-              {node.label}
+              {skill.label}
             </text>
           </motion.g>
         );
       })}
 
-      {/* ── Centre: spider ── */}
+      {/* ── Centre: spider (always visible, clickable) ── */}
       <motion.g
-        initial={{ opacity: 0, scale: 0 }}
-        animate={{ opacity: 1, scale: 1 }}
-        transition={{ type: "spring", stiffness: 200, damping: 18, delay: 0.05 }}
-        style={{ transformOrigin: `${cx}px ${cy}px` }}
+        onClick={onCentreClick}
+        style={{ cursor: "pointer", transformOrigin: `${cx}px ${cy}px` }}
+        whileHover={{ scale: 1.08 }}
+        whileTap={{ scale: 0.94 }}
       >
         {/* bg circle */}
         <circle
-          cx={cx} cy={cy} r={30}
-          fill="hsl(262 40% 12%)"
-          stroke="hsl(262 50% 50% / 0.5)"
+          cx={cx} cy={cy} r={32}
+          fill="hsl(262 35% 10%)"
+          stroke="hsl(262 50% 50% / 0.45)"
           strokeWidth="1.5"
         />
-        {/* spider SVG centred */}
+        {/* subtle pulse ring when collapsed */}
+        {!expanded && (
+          <motion.circle
+            cx={cx} cy={cy} r={38}
+            fill="none"
+            stroke="hsl(262 50% 50% / 0.15)"
+            strokeWidth="1"
+            animate={{ r: [36, 44, 36], opacity: [0.2, 0, 0.2] }}
+            transition={{ duration: 3, repeat: Infinity, ease: "easeInOut" }}
+          />
+        )}
+        {/* spider */}
         <foreignObject
-          x={cx - 18} y={cy - 18}
-          width={36}  height={36}
-          style={{ overflow: "visible" }}
+          x={cx - 18} y={cy - 19}
+          width={36}   height={36}
+          style={{ overflow: "visible", pointerEvents: "none" }}
         >
           <div
             style={{
-              width: 36,
-              height: 36,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
+              width: 36, height: 36,
+              display: "flex", alignItems: "center", justifyContent: "center",
               color: "hsl(262 70% 75%)",
             }}
           >
-            <SpiderSVG size={32} />
+            <SpiderBody size={32} />
           </div>
         </foreignObject>
       </motion.g>
+
+      {/* ── "tap to explore" hint when collapsed ── */}
+      {!expanded && (
+        <motion.text
+          x={cx} y={cy + 50}
+          textAnchor="middle"
+          fontSize="9"
+          fontFamily="monospace"
+          fill="hsl(0 0% 38%)"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ delay: 0.5 }}
+        >
+          tap to explore
+        </motion.text>
+      )}
     </svg>
   );
 }
 
-// ── Module export ─────────────────────────────────────────────────────────────
+// ── Module ────────────────────────────────────────────────────────────────────
 
 export function ModuleSpider() {
-  const hintOpen = useHint();
+  const hintOpen     = useHint();
   const containerRef = useRef<HTMLDivElement>(null);
-  const [dims, setDims] = useState({ w: 800, h: 600 });
+  const timerRef     = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [dims,     setDims]     = useState({ w: 800, h: 600 });
+  const [expanded, setExpanded] = useState(false);
 
+  // Measure container
   useEffect(() => {
     const update = () => {
-      if (containerRef.current) {
-        const r = containerRef.current.getBoundingClientRect();
-        setDims({ w: r.width, h: r.height });
-      }
+      if (!containerRef.current) return;
+      const r = containerRef.current.getBoundingClientRect();
+      setDims({ w: r.width, h: r.height });
     };
     update();
     const ro = new ResizeObserver(update);
@@ -367,13 +377,27 @@ export function ModuleSpider() {
     return () => ro.disconnect();
   }, []);
 
+  // Click spider → expand and start 20 s collapse timer
+  const handleCentreClick = useCallback(() => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    setExpanded(true);
+    timerRef.current = setTimeout(() => setExpanded(false), 20_000);
+  }, []);
+
+  useEffect(() => () => { if (timerRef.current) clearTimeout(timerRef.current); }, []);
+
   return (
     <div className="flex flex-col h-full">
-      {/* ── Diagram ── */}
       <div ref={containerRef} className="flex-1 overflow-hidden relative">
         {dims.w > 0 && (
-          <SpiderDiagram width={dims.w} height={dims.h} />
+          <SkillWeb
+            width={dims.w}
+            height={dims.h}
+            expanded={expanded}
+            onCentreClick={handleCentreClick}
+          />
         )}
+
         {hintOpen && (
           <div className="absolute bottom-8 left-1/2 -translate-x-1/2 z-10 w-full max-w-xs px-4">
             <RSVP text={DESCRIPTION} className="opacity-60" />
