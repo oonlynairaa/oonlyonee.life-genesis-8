@@ -227,7 +227,7 @@ export function MathsPractice() {
       <div className="flex justify-center items-center gap-2 mb-6">
 
         {/* Score/streak capsule */}
-        <div className="bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-full px-3 py-1.5 shadow-[0_4px_24px_rgba(0,0,0,0.4),0_0_0_1px_rgba(255,255,255,0.03)] flex items-center gap-2">
+        <div className="h-[52px] bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-full px-3 shadow-[0_4px_24px_rgba(0,0,0,0.4),0_0_0_1px_rgba(255,255,255,0.03)] flex items-center gap-2">
           <span className="text-[10px] font-mono text-muted-foreground/40">{score}</span>
           <span className={`text-[10px] font-mono ${streak >= 3 ? "text-amber-500" : "text-muted-foreground/40"}`}>
             {streak >= 3 && <Flame className="w-2.5 h-2.5 inline fill-amber-500 mr-0.5" />}
@@ -236,7 +236,7 @@ export function MathsPractice() {
         </div>
 
         {/* Operations capsule */}
-        <div className="relative inline-flex items-center bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-full px-2 py-1.5 shadow-[0_4px_24px_rgba(0,0,0,0.4),0_0_0_1px_rgba(255,255,255,0.03)]">
+        <div className="relative h-[52px] inline-flex items-center bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-full px-2 shadow-[0_4px_24px_rgba(0,0,0,0.4),0_0_0_1px_rgba(255,255,255,0.03)]">
           {/* Operations */}
           <div className="flex gap-0.5">
             {OPERATIONS.map(op => (
@@ -325,7 +325,7 @@ export function MathsPractice() {
         {/* ⋮ Settings capsule */}
         <button
           onClick={requestOpenSettings}
-          className="bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-full px-2.5 py-1.5 shadow-[0_4px_24px_rgba(0,0,0,0.4),0_0_0_1px_rgba(255,255,255,0.03)] text-muted-foreground/50 hover:text-foreground transition-colors duration-200 flex items-center justify-center"
+          className="h-[52px] w-[52px] bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-full shadow-[0_4px_24px_rgba(0,0,0,0.4),0_0_0_1px_rgba(255,255,255,0.03)] text-muted-foreground/50 hover:text-foreground transition-colors duration-200 flex items-center justify-center"
           aria-label="Open settings"
         >
           <MoreVertical className="w-4 h-4" />

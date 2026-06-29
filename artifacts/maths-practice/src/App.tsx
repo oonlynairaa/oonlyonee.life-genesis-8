@@ -344,7 +344,7 @@ function TopToolbar({
               exit={{   opacity: 0, x: 8, scale: 0.88 }}
               transition={{ duration: 0.16, ease: "easeOut" }}
               onClick={onQuestionClick}
-              className="pointer-events-auto bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-full px-3 py-2 shadow-[0_4px_24px_rgba(0,0,0,0.35)] hover:bg-background/95 active:scale-[0.97] transition-all duration-150"
+              className="pointer-events-auto h-[52px] flex items-center bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-full px-3 shadow-[0_4px_24px_rgba(0,0,0,0.35)] hover:bg-background/95 active:scale-[0.97] transition-all duration-150"
             >
               <span className="text-xs font-mono text-muted-foreground/50 select-none">?</span>
             </motion.button>
@@ -354,7 +354,7 @@ function TopToolbar({
         {/* Title capsule — first click shows ?, second click closes */}
         <button
           onClick={onTitleClick}
-          className="pointer-events-auto bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-full px-4 py-2 shadow-[0_4px_24px_rgba(0,0,0,0.4),0_0_0_1px_rgba(255,255,255,0.03)] transition-all duration-150 hover:bg-background/95 active:scale-[0.97]"
+          className="pointer-events-auto h-[52px] flex items-center bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-full px-4 shadow-[0_4px_24px_rgba(0,0,0,0.4),0_0_0_1px_rgba(255,255,255,0.03)] transition-all duration-150 hover:bg-background/95 active:scale-[0.97]"
         >
           <span className="text-xs font-semibold text-foreground select-none">{moduleLabel}</span>
         </button>
@@ -842,7 +842,7 @@ function NavCapsule({
                 ref={binRef}
                 animate={{ scale: overTarget === "bin" ? 1.1 : 1 }}
                 transition={{ type: "spring", stiffness: 400, damping: 22 }}
-                className={`w-32 h-9 flex items-center justify-center gap-2 rounded-full select-none border-2 transition-colors duration-150 ${
+                className={`w-32 h-[52px] flex items-center justify-center gap-2 rounded-full select-none border-2 transition-colors duration-150 ${
                   overTarget === "bin"
                     ? "bg-red-500/20 border-red-400/80 shadow-[0_0_22px_6px_rgba(239,68,68,0.35)]"
                     : "bg-red-500/8  border-red-400/30 shadow-[0_0_8px_2px_rgba(239,68,68,0.10)]"
@@ -857,7 +857,7 @@ function NavCapsule({
                 ref={folderDropRef}
                 animate={{ scale: overTarget === "folder" ? 1.1 : 1 }}
                 transition={{ type: "spring", stiffness: 400, damping: 22 }}
-                className={`w-32 h-9 flex items-center justify-center gap-2 rounded-full select-none border-2 transition-colors duration-150 ${
+                className={`w-32 h-[52px] flex items-center justify-center gap-2 rounded-full select-none border-2 transition-colors duration-150 ${
                   overTarget === "folder"
                     ? "bg-blue-500/20 border-blue-400/80 shadow-[0_0_22px_6px_rgba(59,130,246,0.35)]"
                     : "bg-blue-500/8  border-blue-400/30 shadow-[0_0_8px_2px_rgba(59,130,246,0.10)]"
