@@ -124,7 +124,7 @@ export function ModuleExercise() {
     <div className="flex flex-col h-full">
       {/* ── Header ── */}
       <div className="px-8 py-4 border-b border-border/30 flex-shrink-0">
-        <div className="flex items-center justify-between gap-4">
+        <div className="flex items-center justify-between gap-4 max-w-2xl mx-auto w-full">
           <div className="flex gap-1 bg-secondary/50 rounded-xl p-1">
             {(["gym", "calisthenics", "body"] as Tab[]).map((t) => (
               <button
@@ -156,10 +156,12 @@ export function ModuleExercise() {
       {tab === "body" ? (
         <AnatomyBody />
       ) : (
-        <div className="flex-1 overflow-y-auto px-8 py-6 flex flex-col gap-6">
-          {data.map(({ group, exercises, hue }) => (
-            <ExerciseGroup key={group} group={group} exercises={exercises} hue={hue} />
-          ))}
+        <div className="flex-1 overflow-y-auto px-8 py-6">
+          <div className="max-w-2xl mx-auto w-full flex flex-col gap-6">
+            {data.map(({ group, exercises, hue }) => (
+              <ExerciseGroup key={group} group={group} exercises={exercises} hue={hue} />
+            ))}
+          </div>
         </div>
       )}
     </div>

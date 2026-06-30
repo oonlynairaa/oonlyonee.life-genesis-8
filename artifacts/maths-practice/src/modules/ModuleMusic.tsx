@@ -314,6 +314,16 @@ export function ModuleMusic() {
           />
         </div>
       </div>
+
+      {/* Coming soon */}
+      <div className="flex flex-col items-center gap-2 max-w-xs text-center">
+        <span className="text-[9px] font-mono uppercase tracking-[0.28em] text-muted-foreground/25 border border-muted-foreground/12 px-3 py-1 rounded-full">
+          Coming soon
+        </span>
+        <p className="text-[10px] font-mono text-muted-foreground/35 leading-relaxed">
+          Clip favourite moments from videos or tracks — saved as <span className="text-muted-foreground/55">stims</span>. Slow down or speed up playback, and shift pitch on the fly.
+        </p>
+      </div>
     </div>
   );
 }

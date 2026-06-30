@@ -1,0 +1,7 @@
+Claude Oonelife Governance Command Set - Version 1
+
+Rule 1 - Context Archive Preservation
+
+Before the context window resets, make sure to save into "the context archive" with the time, date, and a suitable name that describes the general session.
+
+Do not worry about what the context archive is. You will not be interacting with it. This is purely for Claude.

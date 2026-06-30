@@ -9,6 +9,7 @@ import {
   Globe, Layers, Settings, X, Pin, PinOff, Music2, LayoutGrid,
   Folder, FolderOpen, Trash2,
 } from "lucide-react";
+import { CenterScroll } from "@/components/CenterScroll";
 import { RSVPProvider, useRSVP } from "@/contexts/RSVPContext";
 import { HintContext } from "@/contexts/HintContext";
 import { logActivity } from "@/lib/activityLog";
@@ -158,8 +159,8 @@ function JiggleIcon({ Icon }: { Icon: React.ComponentType<{ className?: string }
 
 function SettingsRSVPSection({ rowClass, selectClass }: { rowClass: string; selectClass: string }) {
   const {
-    enabled, wpm, chunkSize, introEnabled, introDuration,
-    setEnabled, setWpm, setChunkSize, setIntroEnabled, setIntroDuration,
+    enabled, wpm, chunkSize, introEnabled, flashEnabled, introDuration, pivotAlign,
+    setEnabled, setWpm, setChunkSize, setIntroEnabled, setFlashEnabled, setIntroDuration, setPivotAlign,
   } = useRSVP();
   const [expanded, setExpanded] = useState(false);
 
@@ -198,20 +199,37 @@ function SettingsRSVPSection({ rowClass, selectClass }: { rowClass: string; sele
                   {CHUNK_OPTIONS.map((v) => <option key={v} value={v}>{v} {v === 1 ? "word" : "words"}</option>)}
                 </select>
               </div>
-              <div className={`flex items-center justify-between gap-4 py-2.5 px-3 rounded-lg transition-all duration-300 opacity-40 hover:opacity-80 ${enabled && introEnabled ? "shadow-[0_0_10px_2px] shadow-primary/20 ring-1 ring-primary/25" : ""}`}>
+              <div className={rowClass}>
                 <div className="flex flex-col gap-0.5">
-                  <span className={`text-xs font-semibold font-mono ${enabled && introEnabled ? "text-foreground" : "text-muted-foreground"}`}>Intro</span>
-                  <span className="text-[10px] text-muted-foreground/60">{introEnabled ? "Typewriter before flash" : "Jump straight to flash"}</span>
+                  <span className={`text-xs font-semibold font-mono ${enabled ? "text-foreground" : "text-muted-foreground"}`}>Pivot</span>
+                  <span className="text-[10px] text-muted-foreground/60">Anchor position</span>
                 </div>
-                <PillToggle value={introEnabled} onChange={setIntroEnabled} disabled={!enabled} />
+                <select value={pivotAlign} onChange={(e) => setPivotAlign(e.target.value as "left" | "center")} disabled={!enabled} className={selectClass} data-testid="select-pivot">
+                  <option value="left">Left</option>
+                  <option value="center">Center</option>
+                </select>
               </div>
               <div className={`flex items-center justify-between gap-4 py-2.5 px-3 rounded-lg transition-all duration-300 opacity-40 hover:opacity-80 ${enabled && introEnabled ? "shadow-[0_0_10px_2px] shadow-primary/20 ring-1 ring-primary/25" : ""}`}>
                 <div className="flex flex-col gap-0.5">
-                  <span className={`text-xs font-semibold font-mono ${enabled && introEnabled ? "text-foreground" : "text-muted-foreground"}`}>Duration</span>
-                  <span className="text-[10px] text-muted-foreground/60">Typewriter display time</span>
+                  <span className={`text-xs font-semibold font-mono ${enabled && introEnabled ? "text-foreground" : "text-muted-foreground"}`}>Full text</span>
+                  <span className="text-[10px] text-muted-foreground/60">{introEnabled ? "Show the whole passage" : "Passage hidden"}</span>
                 </div>
-                <select value={introDuration} onChange={(e) => setIntroDuration(Number(e.target.value))} disabled={!enabled || !introEnabled}
-                  className={`bg-secondary border border-border rounded-md text-xs font-mono text-foreground px-2 py-1 outline-none cursor-pointer hover:border-primary/40 transition-colors duration-200 ${enabled && introEnabled ? "opacity-100" : "opacity-40 pointer-events-none"}`}>
+                <PillToggle value={introEnabled} onChange={setIntroEnabled} disabled={!enabled} />
+              </div>
+              <div className={`flex items-center justify-between gap-4 py-2.5 px-3 rounded-lg transition-all duration-300 opacity-40 hover:opacity-80 ${enabled && flashEnabled ? "shadow-[0_0_10px_2px] shadow-primary/20 ring-1 ring-primary/25" : ""}`}>
+                <div className="flex flex-col gap-0.5">
+                  <span className={`text-xs font-semibold font-mono ${enabled && flashEnabled ? "text-foreground" : "text-muted-foreground"}`}>Flash</span>
+                  <span className="text-[10px] text-muted-foreground/60">{flashEnabled ? "Rapid word-by-word" : "Flash hidden"}</span>
+                </div>
+                <PillToggle value={flashEnabled} onChange={setFlashEnabled} disabled={!enabled} />
+              </div>
+              <div className={`flex items-center justify-between gap-4 py-2.5 px-3 rounded-lg transition-all duration-300 opacity-40 hover:opacity-80 ${enabled && introEnabled && flashEnabled ? "shadow-[0_0_10px_2px] shadow-primary/20 ring-1 ring-primary/25" : ""}`}>
+                <div className="flex flex-col gap-0.5">
+                  <span className={`text-xs font-semibold font-mono ${enabled && introEnabled && flashEnabled ? "text-foreground" : "text-muted-foreground"}`}>Duration</span>
+                  <span className="text-[10px] text-muted-foreground/60">Reading time before flash</span>
+                </div>
+                <select value={introDuration} onChange={(e) => setIntroDuration(Number(e.target.value))} disabled={!enabled || !introEnabled || !flashEnabled}
+                  className={`bg-secondary border border-border rounded-md text-xs font-mono text-foreground px-2 py-1 outline-none cursor-pointer hover:border-primary/40 transition-colors duration-200 ${enabled && introEnabled && flashEnabled ? "opacity-100" : "opacity-40 pointer-events-none"}`}>
                   {DURATION_OPTIONS.map((v) => <option key={v} value={v}>{v}s</option>)}
                 </select>
               </div>
@@ -226,22 +244,29 @@ function SettingsRSVPSection({ rowClass, selectClass }: { rowClass: string; sele
 // ─── Settings Panel ──────────────────────────────────────────────────────────
 
 function SettingsPanel({
-  onClose, pinned, setPinned,
+  onClose,
   navPosition, setNavPosition,
   activeModuleId,
   navAnimOrigin,
-  onHeaderPointerDown,
 }: {
   onClose:             () => void;
-  pinned:              boolean;
-  setPinned:           (v: boolean) => void;
   navPosition:         NavPosition;
   setNavPosition:      (p: NavPosition) => void;
   activeModuleId:      ModuleId;
   navAnimOrigin:       NavPosition;
-  onHeaderPointerDown: (e: React.PointerEvent) => void;
 }) {
   const { enabled } = useRSVP();
+
+  // Moving / pinning are intentionally disabled for now — the panel stays put.
+  // Interacting with the grab handle or the pin flashes a reminder.
+  const [moveHint, setMoveHint] = useState(false);
+  const hintTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flashHint = () => {
+    setMoveHint(true);
+    if (hintTimer.current) clearTimeout(hintTimer.current);
+    hintTimer.current = setTimeout(() => setMoveHint(false), 2600);
+  };
+  useEffect(() => () => { if (hintTimer.current) clearTimeout(hintTimer.current); }, []);
 
   const glowClass  = enabled ? "shadow-[0_0_10px_2px] shadow-primary/20 ring-1 ring-primary/25" : "";
   const rowClass   = `flex items-center justify-between gap-4 py-2.5 px-3 rounded-lg transition-all duration-300 opacity-40 hover:opacity-80 ${enabled ? glowClass : ""}`;
@@ -266,24 +291,44 @@ function SettingsPanel({
       transition={{ duration: 0.15, ease: "easeOut" }}
       className="w-72 bg-background/95 backdrop-blur-xl border border-border/60 rounded-2xl shadow-2xl shadow-black/50 p-3 select-none"
     >
-      {/* Drag header */}
-      <div
-        className="flex items-center justify-between mb-3 px-1 cursor-grab active:cursor-grabbing"
-        onPointerDown={onHeaderPointerDown}
-      >
-        <span className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">Settings</span>
-        <div className="flex items-center gap-1" onPointerDown={e => e.stopPropagation()}>
+      {/* Header — grab handle (disabled) + title + pin (disabled) + close */}
+      <div className="relative mb-3">
+        {/* Small horizontal line: this is the move handle, off for now */}
+        <div className="flex justify-center pb-2">
           <button
-            onClick={() => setPinned(!pinned)}
-            title={pinned ? "Unpin panel" : "Pin panel open"}
-            className="text-muted-foreground/40 hover:text-muted-foreground transition-colors p-1"
-          >
-            {pinned ? <PinOff className="w-3 h-3" /> : <Pin className="w-3 h-3" />}
-          </button>
-          <button onClick={onClose} className="text-muted-foreground hover:text-foreground transition-colors p-1">
-            <X className="w-3.5 h-3.5" />
-          </button>
+            onMouseDown={flashHint}
+            onClick={flashHint}
+            aria-label="Move panel"
+            className="w-8 h-1 rounded-full bg-muted-foreground/25 hover:bg-muted-foreground/45 transition-colors cursor-default"
+          />
         </div>
+        <div className="flex items-center justify-between px-1">
+          <span className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">Settings</span>
+          <div className="flex items-center gap-1">
+            <button
+              onMouseEnter={flashHint}
+              onClick={flashHint}
+              aria-label="Pin panel"
+              className="text-muted-foreground/35 hover:text-muted-foreground/60 transition-colors p-1 cursor-default"
+            >
+              <Pin className="w-3 h-3" />
+            </button>
+            <button onClick={onClose} aria-label="Close" className="text-muted-foreground hover:text-foreground transition-colors p-1">
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+        <AnimatePresence>
+          {moveHint && (
+            <motion.div
+              initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.15 }}
+              className="absolute left-1/2 -translate-x-1/2 -top-8 whitespace-nowrap px-2.5 py-1 rounded-full bg-background/95 backdrop-blur-xl border border-white/[0.08] text-[10px] font-mono text-muted-foreground shadow-lg shadow-black/40 z-10"
+            >
+              Moving &amp; pinning are coming soon — staying put for now
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
       <div className="flex flex-col gap-1 select-auto" onPointerDown={e => e.stopPropagation()}>
@@ -497,10 +542,10 @@ function ModuleManagerPanel({
   folders:        FolderDef[];
 }) {
   const panelPos: Record<NavPosition, string> = {
-    bottom: "absolute bottom-full right-0 mb-2",
-    top:    "absolute top-full right-0 mt-2",
-    left:   "absolute left-full bottom-0 ml-2",
-    right:  "absolute right-full bottom-0 mr-2",
+    bottom: "absolute bottom-full right-0 mb-3",
+    top:    "absolute top-full right-0 mt-3",
+    left:   "absolute left-full bottom-0 ml-3",
+    right:  "absolute right-full bottom-0 mr-3",
   };
   const animY = navPosition === "bottom" ? 8 : navPosition === "top" ? -8 : 0;
   const folderModIds = useMemo(() => new Set(folders.flatMap(f => f.moduleIds)), [folders]);
@@ -572,22 +617,37 @@ function FolderPopup({
   // Keep nameVal in sync if folder is renamed externally
   useEffect(() => { setNameVal(folder.name); }, [folder.name]);
 
+  // Centred over the folder icon and clamped to the viewport, but positioned with
+  // bottom/left/right offsets (NOT transform — framer overrides transform). The
+  // card is anchored by the edge facing the nav so it can only grow AWAY from the
+  // bar and never overlaps it or spills off the page.
   const style: React.CSSProperties = (() => {
-    const GAP = 10;
+    // Sit just above the nav like the Manage modules / Settings menus: their
+    // bottom is ~12px above the capsule top, and the folder icon sits ~8px below
+    // that top, so anchoring 20px above the icon lines the card up with them.
+    const GAP = 20, M = 8;
+    const W = Math.min(440, Math.max(140, folder.moduleIds.length * 42 + 56));
+    const H = 150;
+    const clampX = (v: number) => Math.max(M, Math.min(window.innerWidth  - W - M, v));
+    const clampY = (v: number) => Math.max(M, Math.min(window.innerHeight - H - M, v));
+    const left   = clampX(anchorRect.left + anchorRect.width  / 2 - W / 2);
+    const top    = clampY(anchorRect.top  + anchorRect.height / 2 - H / 2);
+    const base: React.CSSProperties = { position: "fixed", zIndex: 9999, pointerEvents: "auto" };
     switch (navPosition) {
-      case "bottom": return { position: "fixed", left: anchorRect.left + anchorRect.width / 2, top:    anchorRect.top - GAP,  transform: "translateX(-50%) translateY(-100%)", zIndex: 9999, pointerEvents: "auto" };
-      case "top":    return { position: "fixed", left: anchorRect.left + anchorRect.width / 2, top:    anchorRect.bottom + GAP, transform: "translateX(-50%)",                  zIndex: 9999, pointerEvents: "auto" };
-      case "left":   return { position: "fixed", left: anchorRect.right + GAP,                 top:    anchorRect.top + anchorRect.height / 2, transform: "translateY(-50%)",   zIndex: 9999, pointerEvents: "auto" };
-      case "right":  return { position: "fixed", right: window.innerWidth - anchorRect.left + GAP, top: anchorRect.top + anchorRect.height / 2, transform: "translateY(-50%)",  zIndex: 9999, pointerEvents: "auto" };
+      case "bottom": return { ...base, left, bottom: window.innerHeight - anchorRect.top    + GAP };
+      case "top":    return { ...base, left, top:    anchorRect.bottom + GAP };
+      case "left":   return { ...base, top,  left:   anchorRect.right  + GAP };
+      case "right":  return { ...base, top,  right:  window.innerWidth - anchorRect.left + GAP };
     }
   })();
 
+  // Same reveal logic as the bin/folder drop targets when dragging a module.
   const motionDir = (() => {
     switch (navPosition) {
-      case "bottom": return { y:  8 };
-      case "top":    return { y: -8 };
-      case "left":   return { x: -8 };
-      case "right":  return { x:  8 };
+      case "bottom": return { y:  10 };
+      case "top":    return { y: -10 };
+      case "left":   return { x: -10 };
+      case "right":  return { x:  10 };
     }
   })();
 
@@ -595,54 +655,58 @@ function FolderPopup({
     <motion.div
       data-folder-popup=""
       style={style}
-      initial={{ opacity: 0, scale: 0.92, ...motionDir }}
+      initial={{ opacity: 0, scale: 0.86, ...motionDir }}
       animate={{ opacity: 1, scale: 1,    x: 0, y: 0 }}
-      exit={{    opacity: 0, scale: 0.92, ...motionDir }}
-      transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
-      className="w-52 bg-background/96 backdrop-blur-2xl border border-white/[0.08] rounded-2xl shadow-2xl shadow-black/60 p-2"
+      exit={{    opacity: 0, scale: 0.86, ...motionDir }}
+      transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+      className="bg-background/96 backdrop-blur-2xl border border-white/[0.08] rounded-2xl shadow-2xl shadow-black/60 p-3 flex flex-col items-center gap-2.5"
     >
-      {/* Folder name input */}
-      <div className="px-2 pt-2 pb-1.5">
-        <input
-          value={nameVal}
-          onChange={e => setNameVal(e.target.value)}
-          onBlur={() => onRename(nameVal.trim())}
-          onKeyDown={e => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
-          placeholder="Folder name…"
-          className="w-full bg-transparent text-[11px] font-mono text-foreground/80 placeholder-muted-foreground/30 outline-none border-b border-white/[0.08] pb-1.5 focus:border-primary/40 transition-colors"
-        />
+      {/* The folder's own nav bar — module icons inside it, on top of the card */}
+      <div className="flex items-center gap-1 px-2.5 py-2 bg-background/80 border border-white/[0.06] rounded-full shadow-[0_6px_24px_rgba(0,0,0,0.45)] max-w-[min(78vw,420px)] overflow-x-auto" style={{ scrollbarWidth: "none" }}>
+        {folder.moduleIds.length === 0 ? (
+          <span className="text-[10px] font-mono text-muted-foreground/40 px-3 py-1.5 whitespace-nowrap">Empty folder</span>
+        ) : (
+          folder.moduleIds.map(modId => {
+            const mod = MODULES.find(m => m.id === modId);
+            if (!mod) return null;
+            const isActive = activeId === modId;
+            return (
+              <div key={modId} className="relative group flex-shrink-0">
+                <button
+                  onClick={() => onSelectModule(modId)}
+                  title={mod.label}
+                  aria-label={mod.label}
+                  className={`w-9 h-9 rounded-xl flex items-center justify-center transition-all duration-150 ${
+                    isActive
+                      ? "bg-primary text-primary-foreground shadow-md shadow-primary/40"
+                      : "text-muted-foreground/60 hover:bg-white/[0.08] hover:text-foreground"
+                  }`}
+                >
+                  <mod.Icon className="w-4 h-4" />
+                </button>
+                <button
+                  onClick={() => onRemoveModule(modId)}
+                  title="Remove from folder — sends it back to the nav bar"
+                  aria-label={`Remove ${mod.label} from folder`}
+                  className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-background border border-white/15 text-muted-foreground hover:text-red-300 hover:border-red-400/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-all duration-150"
+                >
+                  <X className="w-2.5 h-2.5" />
+                </button>
+              </div>
+            );
+          })
+        )}
       </div>
 
-      {/* Modules inside the folder */}
-      <div className="flex flex-col gap-0.5 mt-1">
-        {folder.moduleIds.length === 0 && (
-          <p className="text-[9px] font-mono text-muted-foreground/30 px-2 pb-1.5">Empty folder</p>
-        )}
-        {folder.moduleIds.map(modId => {
-          const mod = MODULES.find(m => m.id === modId);
-          if (!mod) return null;
-          return (
-            <div key={modId} className="flex items-center gap-2 px-2 py-1.5 rounded-lg group hover:bg-white/[0.04] transition-all duration-150">
-              <button
-                onClick={() => onSelectModule(modId)}
-                className={`flex items-center gap-2 flex-1 text-left transition-colors duration-150 ${
-                  activeId === modId ? "text-primary" : "text-muted-foreground/60 hover:text-foreground"
-                }`}
-              >
-                <mod.Icon className="w-3.5 h-3.5 flex-shrink-0" />
-                <span className="text-[10px] font-mono">{mod.label}</span>
-              </button>
-              <button
-                onClick={() => onRemoveModule(modId)}
-                title="Remove from folder"
-                className="opacity-0 group-hover:opacity-100 text-muted-foreground/30 hover:text-muted-foreground transition-all duration-150"
-              >
-                <X className="w-3 h-3" />
-              </button>
-            </div>
-          );
-        })}
-      </div>
+      {/* Folder name */}
+      <input
+        value={nameVal}
+        onChange={e => setNameVal(e.target.value)}
+        onBlur={() => onRename(nameVal.trim())}
+        onKeyDown={e => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
+        placeholder="Folder name…"
+        className="w-full text-center bg-transparent text-[11px] font-mono text-foreground/70 placeholder-muted-foreground/30 outline-none focus:text-foreground transition-colors"
+      />
     </motion.div>
   );
 }
@@ -653,8 +717,8 @@ function NavCapsule({
   activeId, setActiveId,
   orderedIds, onReorder,
   hiddenIds, onToggleHidden,
-  onOpenSettings, settingsOpen,
-  navPosition,
+  onOpenSettings, settingsOpen, onCloseSettings,
+  navPosition, setNavPosition,
   folders, onDropBin, onDropFolder, onRenameFolder, onRemoveFromFolder,
 }: {
   activeId:           ModuleId;
@@ -665,7 +729,9 @@ function NavCapsule({
   onToggleHidden:     (id: ModuleId) => void;
   onOpenSettings:     () => void;
   settingsOpen:       boolean;
+  onCloseSettings:    () => void;
   navPosition:        NavPosition;
+  setNavPosition:     (p: NavPosition) => void;
   folders:            FolderDef[];
   onDropBin:          (id: ModuleId) => void;
   onDropFolder:       (id: ModuleId) => void;
@@ -675,30 +741,19 @@ function NavCapsule({
   const [hoveredId,      setHoveredId]      = useState<string | null>(null);
   const [hoveredRect,    setHoveredRect]    = useState<DOMRect | null>(null);
   const [managerOpen,    setManagerOpen]    = useState(false);
-  const [draggableId,    setDraggableId]    = useState<string | null>(null);
+  const [draggingId,     setDraggingId]     = useState<string | null>(null);
   const [isDragging,     setIsDragging]     = useState(false);
   const [overTarget,     setOverTarget]     = useState<"bin" | "folder" | null>(null);
   const [openFolderId,   setOpenFolderId]   = useState<string | null>(null);
   const [folderAnchor,   setFolderAnchor]   = useState<DOMRect | null>(null);
+  const [dragPos,        setDragPos]        = useState<{ x: number; y: number } | null>(null);
 
   const capsuleRef    = useRef<HTMLDivElement>(null);
   const binRef        = useRef<HTMLDivElement>(null);
   const folderDropRef = useRef<HTMLDivElement>(null);
   const isDraggingRef = useRef(false);
-  const holdTimerRef  = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const startHold = useCallback((id: string) => {
-    if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
-    holdTimerRef.current = setTimeout(() => {
-      holdTimerRef.current = null;
-      setDraggableId(id);
-      if ("vibrate" in navigator) navigator.vibrate(18);
-    }, 400);
-  }, []);
-
-  const cancelHold = useCallback(() => {
-    if (holdTimerRef.current) { clearTimeout(holdTimerRef.current); holdTimerRef.current = null; }
-  }, []);
+  // No hold delay: items are always draggable. A stationary press is a click;
+  // movement transitions straight into a drag (framer's built-in drag threshold).
 
   const isVertical = navPosition === "left" || navPosition === "right";
 
@@ -717,11 +772,12 @@ function NavCapsule({
     }).filter(Boolean) as NavItem[];
   }, [orderedIds, hiddenIds, folders]);
 
-  // Track pointer during active drag — update overTarget for hover glow
+  // Track pointer during active drag — update overTarget glow + drop-target follow position
   useEffect(() => {
-    if (!isDragging) { setOverTarget(null); return; }
+    if (!isDragging) { setOverTarget(null); setDragPos(null); return; }
     const onMove = (e: PointerEvent) => {
       const { clientX: x, clientY: y } = e;
+      setDragPos({ x, y });
       const inR = (r: DOMRect) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
       const bR = binRef.current?.getBoundingClientRect();
       const fR = folderDropRef.current?.getBoundingClientRect();
@@ -759,6 +815,17 @@ function NavCapsule({
     return () => document.removeEventListener("mousedown", h);
   }, [managerOpen]);
 
+  // Close settings on outside click (the panel lives inside the capsule, so
+  // clicks within it are ignored — only clicks outside the nav close it).
+  useEffect(() => {
+    if (!settingsOpen) return;
+    const h = (e: MouseEvent) => {
+      if (!capsuleRef.current?.contains(e.target as HTMLElement)) onCloseSettings();
+    };
+    document.addEventListener("mousedown", h);
+    return () => document.removeEventListener("mousedown", h);
+  }, [settingsOpen, onCloseSettings]);
+
   // Close folder popup on outside click
   useEffect(() => {
     if (!openFolderId) return;
@@ -777,9 +844,18 @@ function NavCapsule({
     right:  "right-4 top-1/2 -translate-y-1/2",
   };
 
+  // Settings panel anchors to the nav capsule (top-right above the gear), mirroring
+  // the module manager — and expands away from the nav as it grows.
+  const settingsPanelPos: Record<NavPosition, string> = {
+    bottom: "absolute bottom-full right-0 mb-3",
+    top:    "absolute top-full right-0 mt-3",
+    left:   "absolute left-full bottom-0 ml-3",
+    right:  "absolute right-full bottom-0 mr-3",
+  };
+
   const capsuleClass = isVertical
-    ? "relative flex flex-col items-center gap-1 px-2 py-3 max-h-[calc(100vh-3rem)] bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-2xl shadow-[0_8px_40px_rgba(0,0,0,0.55),0_0_0_1px_rgba(255,255,255,0.03)]"
-    : "relative flex flex-row items-center gap-1 px-3 py-2 bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-full shadow-[0_8px_40px_rgba(0,0,0,0.55),0_0_0_1px_rgba(255,255,255,0.03)]";
+    ? "relative flex flex-col items-center gap-2 px-2 py-3 max-h-[calc(100vh-3rem)] bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-2xl shadow-[0_8px_40px_rgba(0,0,0,0.55),0_0_0_1px_rgba(255,255,255,0.03)]"
+    : "relative flex flex-row items-center gap-2 px-3 py-2 bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-full shadow-[0_8px_40px_rgba(0,0,0,0.55),0_0_0_1px_rgba(255,255,255,0.03)]";
 
   const btnBase = "w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 transition-all duration-200";
   const utilBtn = "w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 transition-all duration-200";
@@ -797,21 +873,28 @@ function NavCapsule({
     hoveredId?.startsWith("folder-") ? (folders.find(f => f.id === hoveredId)?.name || "Folder") :
     MODULES.find(m => m.id === hoveredId)?.label ?? "";
 
-  // Where drag-reveal capsules appear (relative to nav capsule div)
+  // Where drag-reveal capsules appear (relative to nav capsule div).
+  // Centred with negative margin (not transform) so framer's drag transform doesn't fight it.
+  // Group is two 52px capsules + 10px gap = 114px → half = 57px.
   const dragTargetStyle: Record<NavPosition, React.CSSProperties> = {
-    bottom: { position: "absolute", bottom: "calc(100% + 14px)", left: "50%", transform: "translateX(-50%)", display: "flex", flexDirection: "row",    gap: 10 },
-    top:    { position: "absolute", top:    "calc(100% + 14px)", left: "50%", transform: "translateX(-50%)", display: "flex", flexDirection: "row",    gap: 10 },
-    left:   { position: "absolute", left:   "calc(100% + 14px)", top:  "50%", transform: "translateY(-50%)", display: "flex", flexDirection: "column", gap: 10 },
-    right:  { position: "absolute", right:  "calc(100% + 14px)", top:  "50%", transform: "translateY(-50%)", display: "flex", flexDirection: "column", gap: 10 },
+    bottom: { position: "absolute", bottom: "calc(100% + 14px)", left: "50%", marginLeft: -57, display: "flex", flexDirection: "row",    gap: 10 },
+    top:    { position: "absolute", top:    "calc(100% + 14px)", left: "50%", marginLeft: -57, display: "flex", flexDirection: "row",    gap: 10 },
+    left:   { position: "absolute", left:   "calc(100% + 14px)", top:  "50%", marginTop:  -57, display: "flex", flexDirection: "column", gap: 10 },
+    right:  { position: "absolute", right:  "calc(100% + 14px)", top:  "50%", marginTop:  -57, display: "flex", flexDirection: "column", gap: 10 },
   };
 
   const dragInitDir: Record<NavPosition, { x?: number; y?: number }> = {
     bottom: { y: 10 }, top: { y: -10 }, left: { x: -10 }, right: { x: 10 },
   };
 
-  // Subtle nav shift toward centre when drag is active
-  const navShift: Record<NavPosition, { x?: number; y?: number }> = {
-    bottom: { y: -7 }, top: { y: 7 }, left: { x: 7 }, right: { x: -7 },
+  // Drop targets track the dragged module: follow pointer along the bar's main axis.
+  const followTargetStyle = (): React.CSSProperties => {
+    const base = dragTargetStyle[navPosition];
+    const r = capsuleRef.current?.getBoundingClientRect();
+    if (!dragPos || !r) return base;
+    return isVertical
+      ? { ...base, top: dragPos.y - r.top, transition: "top 0.05s linear" }
+      : { ...base, left: dragPos.x - r.left, transition: "left 0.05s linear" };
   };
 
   const inRect = (x: number, y: number, r: DOMRect) =>
@@ -823,7 +906,7 @@ function NavCapsule({
       {/* ── Nav capsule (shifts slightly when dragging) ── */}
       <motion.div
         ref={capsuleRef}
-        animate={isDragging ? navShift[navPosition] : { x: 0, y: 0 }}
+        animate={{ x: 0, y: 0 }}
         transition={{ type: "spring", stiffness: 380, damping: 28 }}
         className={capsuleClass}
       >
@@ -831,7 +914,7 @@ function NavCapsule({
         <AnimatePresence>
           {isDragging && (
             <motion.div
-              style={dragTargetStyle[navPosition]}
+              style={followTargetStyle()}
               initial={{ opacity: 0, scale: 0.86, ...dragInitDir[navPosition] }}
               animate={{ opacity: 1, scale: 1,    x: 0, y: 0 }}
               exit={{    opacity: 0, scale: 0.86, ...dragInitDir[navPosition] }}
@@ -840,33 +923,31 @@ function NavCapsule({
               {/* Bin — removes from nav */}
               <motion.div
                 ref={binRef}
-                animate={{ scale: overTarget === "bin" ? 1.1 : 1 }}
+                animate={{ scale: overTarget === "bin" ? 1.18 : 1 }}
                 transition={{ type: "spring", stiffness: 400, damping: 22 }}
-                className={`w-32 h-[52px] flex items-center justify-center gap-2 rounded-full select-none border-2 transition-colors duration-150 ${
+                aria-label="Remove from navigation"
+                className={`w-[52px] h-[52px] flex items-center justify-center rounded-2xl select-none border backdrop-blur-2xl transition-colors duration-150 ${
                   overTarget === "bin"
-                    ? "bg-red-500/20 border-red-400/80 shadow-[0_0_22px_6px_rgba(239,68,68,0.35)]"
-                    : "bg-red-500/8  border-red-400/30 shadow-[0_0_8px_2px_rgba(239,68,68,0.10)]"
+                    ? "bg-red-500/25 border-red-400/80 shadow-[0_0_26px_8px_rgba(239,68,68,0.40)]"
+                    : "bg-red-500/10 border-red-400/30 shadow-[0_8px_30px_rgba(0,0,0,0.45)]"
                 }`}
               >
-                <Trash2 className={`w-3.5 h-3.5 flex-shrink-0 transition-colors duration-150 ${overTarget === "bin" ? "text-red-300" : "text-red-400/60"}`} />
-                <span className={`text-[11px] font-mono font-medium transition-colors duration-150 ${overTarget === "bin" ? "text-red-200" : "text-red-400/55"}`}>Remove</span>
+                <Trash2 className={`w-5 h-5 flex-shrink-0 transition-colors duration-150 ${overTarget === "bin" ? "text-red-200" : "text-red-400/70"}`} />
               </motion.div>
 
               {/* Folder — groups into folder */}
               <motion.div
                 ref={folderDropRef}
-                animate={{ scale: overTarget === "folder" ? 1.1 : 1 }}
+                animate={{ scale: overTarget === "folder" ? 1.18 : 1 }}
                 transition={{ type: "spring", stiffness: 400, damping: 22 }}
-                className={`w-32 h-[52px] flex items-center justify-center gap-2 rounded-full select-none border-2 transition-colors duration-150 ${
+                aria-label="Add to folder"
+                className={`w-[52px] h-[52px] flex items-center justify-center rounded-2xl select-none border backdrop-blur-2xl transition-colors duration-150 ${
                   overTarget === "folder"
-                    ? "bg-blue-500/20 border-blue-400/80 shadow-[0_0_22px_6px_rgba(59,130,246,0.35)]"
-                    : "bg-blue-500/8  border-blue-400/30 shadow-[0_0_8px_2px_rgba(59,130,246,0.10)]"
+                    ? "bg-blue-500/25 border-blue-400/80 shadow-[0_0_26px_8px_rgba(59,130,246,0.40)]"
+                    : "bg-blue-500/10 border-blue-400/30 shadow-[0_8px_30px_rgba(0,0,0,0.45)]"
                 }`}
               >
-                <Folder className={`w-3.5 h-3.5 flex-shrink-0 transition-colors duration-150 ${overTarget === "folder" ? "text-blue-300" : "text-blue-400/60"}`} />
-                <span className={`text-[11px] font-mono font-medium transition-colors duration-150 ${overTarget === "folder" ? "text-blue-200" : "text-blue-400/55"}`}>
-                  {folders.length > 0 ? "Add to folder" : "New folder"}
-                </span>
+                <Folder className={`w-5 h-5 flex-shrink-0 transition-colors duration-150 ${overTarget === "folder" ? "text-blue-200" : "text-blue-400/70"}`} />
               </motion.div>
             </motion.div>
           )}
@@ -885,7 +966,22 @@ function NavCapsule({
           )}
         </AnimatePresence>
 
-        {/* Scrollable module + folder icons — hold 400ms, then drag to reorder */}
+        {/* Settings floating panel — anchored to the nav (top-right above the gear) */}
+        <AnimatePresence>
+          {settingsOpen && (
+            <div className={`${settingsPanelPos[navPosition]} z-40`}>
+              <SettingsPanel
+                onClose={onCloseSettings}
+                navPosition={navPosition}
+                setNavPosition={setNavPosition}
+                activeModuleId={activeId}
+                navAnimOrigin={navPosition}
+              />
+            </div>
+          )}
+        </AnimatePresence>
+
+        {/* Scrollable module + folder icons — hold 200ms, then drag to reorder */}
         <Reorder.Group
           axis={isVertical ? "y" : "x"}
           values={orderedIds}
@@ -895,20 +991,26 @@ function NavCapsule({
             display: "flex",
             flexDirection: isVertical ? "column" : "row",
             alignItems: "center",
-            gap: 4,
+            // Spacing references an icon's FULL footprint (selected glow + quantity
+            // badge), not just the glyph, so badged icons never crowd their neighbours.
+            gap: 9,
             listStyle: "none",
-            padding: 0,
-            margin: 0,
-            overflowX: isVertical ? undefined : "auto",
-            overflowY: isVertical ? "auto" : undefined,
+            // The capsule is a base, not a clipper. The scroll box needs overflow for
+            // many items, but that clips resting glows/badges. So bleed the scroll box
+            // outward with padding and negate it with margin: the clip region grows to
+            // include the decoration band, while layout position stays put.
+            paddingTop: 18, paddingBottom: 18, paddingLeft: 4, paddingRight: 4,
+            marginTop: -18, marginBottom: -18, marginLeft: -4, marginRight: -4,
+            overflowX: isVertical ? undefined : (isDragging ? "visible" : "auto"),
+            overflowY: isVertical ? (isDragging ? "visible" : "auto") : undefined,
             maxWidth:  isVertical ? undefined : "calc(100vw - 7rem)",
             maxHeight: isVertical ? "calc(100vh - 6rem)" : undefined,
             scrollbarWidth: "none",
           }}
         >
           {navItems.map(item => {
-            const isDraggable = draggableId === item.id;
-            const dragAxis    = isVertical ? "y" as const : "x" as const;
+            const isItemDragging = draggingId === item.id;
+            const dragAxis       = isVertical ? "y" as const : "x" as const;
 
             // ── Folder item ──────────────────────────────────────────────────
             if (item.type === "folder") {
@@ -918,14 +1020,17 @@ function NavCapsule({
                   key={item.id}
                   value={item.id}
                   as="div"
-                  drag={isDraggable ? dragAxis : false}
-                  style={{ flexShrink: 0, position: "relative", touchAction: isDraggable ? "none" : (isVertical ? "pan-y" : "pan-x") }}
-                  whileDrag={{ scale: 1.15, zIndex: 999, boxShadow: "0 12px 40px rgba(0,0,0,0.55)", borderRadius: 12 }}
-                  onDragStart={() => { isDraggingRef.current = true; setIsDragging(true); }}
+                  drag={dragAxis}
+                  dragMomentum={false}
+                  dragElastic={0.04}
+                  style={{ flexShrink: 0, position: "relative", touchAction: "none", zIndex: isItemDragging ? 999 : 1 }}
+                  whileDrag={{ scale: 1.4, zIndex: 999 }}
+                  transition={{ type: "spring", stiffness: 750, damping: 44, mass: 0.5 }}
+                  onDragStart={() => { isDraggingRef.current = true; setIsDragging(true); setDraggingId(item.id); }}
                   onDragEnd={() => {
                     setIsDragging(false);
                     setTimeout(() => { isDraggingRef.current = false; }, 60);
-                    setDraggableId(null);
+                    setDraggingId(null);
                     setOverTarget(null);
                   }}
                   onMouseEnter={e => { if (!isDraggingRef.current) { setHoveredId(item.id); setHoveredRect((e.currentTarget as HTMLElement).getBoundingClientRect()); } }}
@@ -936,19 +1041,17 @@ function NavCapsule({
                     onClick={e => {
                       if (isDraggingRef.current) return;
                       const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                      setOpenFolderId(v => v === item.id ? null : item.id);
+                      const willOpen = openFolderId !== item.id;
+                      setOpenFolderId(willOpen ? item.id : null);
                       setFolderAnchor(rect);
+                      if (willOpen) { setManagerOpen(false); onCloseSettings(); }
                     }}
-                    onPointerDown={() => startHold(item.id)}
-                    onPointerUp={cancelHold}
-                    onPointerLeave={cancelHold}
-                    onPointerCancel={() => { cancelHold(); setDraggableId(null); }}
                     className={`${btnBase} relative ${
-                      isDraggable
-                        ? "bg-white/[0.1] text-blue-300 ring-1 ring-blue-400/30 cursor-grabbing"
+                      isItemDragging
+                        ? "bg-white/15 text-blue-200 ring-1 ring-white/25 backdrop-blur-2xl shadow-[0_18px_50px_rgba(0,0,0,0.6)] cursor-grabbing"
                         : openFolderId === item.id
-                          ? "bg-blue-500/15 text-blue-300"
-                          : "text-blue-400/55 hover:bg-blue-500/[0.1] hover:text-blue-300 cursor-pointer"
+                          ? "bg-blue-500/15 text-blue-300 cursor-grab"
+                          : "text-blue-400/55 hover:bg-blue-500/[0.1] hover:text-blue-300 cursor-grab"
                     }`}
                   >
                     <FolderOpen className="w-4 h-4" />
@@ -968,10 +1071,13 @@ function NavCapsule({
                 key={id}
                 value={id}
                 as="div"
-                drag={isDraggable ? dragAxis : false}
-                style={{ flexShrink: 0, position: "relative", touchAction: isDraggable ? "none" : (isVertical ? "pan-y" : "pan-x") }}
-                whileDrag={{ scale: 1.15, zIndex: 999, boxShadow: "0 12px 40px rgba(0,0,0,0.55)", borderRadius: 12 }}
-                onDragStart={() => { isDraggingRef.current = true; setIsDragging(true); }}
+                drag={dragAxis}
+                dragMomentum={false}
+                dragElastic={0.04}
+                style={{ flexShrink: 0, position: "relative", touchAction: "none", zIndex: isItemDragging ? 999 : 1 }}
+                whileDrag={{ scale: 1.4, zIndex: 999 }}
+                transition={{ type: "spring", stiffness: 750, damping: 44, mass: 0.5 }}
+                onDragStart={() => { isDraggingRef.current = true; setIsDragging(true); setDraggingId(id); }}
                 onDragEnd={(_ev, info) => {
                   setIsDragging(false);
                   setTimeout(() => { isDraggingRef.current = false; }, 60);
@@ -984,7 +1090,7 @@ function NavCapsule({
                   } else if (fR && inRect(x, y, fR)) {
                     onDropFolder(id);
                   }
-                  setDraggableId(null);
+                  setDraggingId(null);
                   setOverTarget(null);
                 }}
                 onMouseEnter={e => { if (!isDraggingRef.current) { setHoveredId(id); setHoveredRect((e.currentTarget as HTMLElement).getBoundingClientRect()); } }}
@@ -992,17 +1098,13 @@ function NavCapsule({
               >
                 <button
                   onClick={() => { if (!isDraggingRef.current) setActiveId(id); }}
-                  onPointerDown={() => startHold(id)}
-                  onPointerUp={cancelHold}
-                  onPointerLeave={() => { cancelHold(); }}
-                  onPointerCancel={() => { cancelHold(); setDraggableId(null); }}
                   data-testid={`nav-${id}`}
                   className={`${btnBase} ${
                     isActive
                       ? "bg-primary text-primary-foreground shadow-md shadow-primary/40"
-                      : isDraggable
-                        ? "bg-white/[0.1] text-foreground ring-1 ring-white/[0.15] cursor-grabbing"
-                        : "text-muted-foreground/50 hover:bg-white/[0.07] hover:text-foreground cursor-pointer"
+                      : isItemDragging
+                        ? "bg-white/15 text-foreground ring-1 ring-white/25 backdrop-blur-2xl shadow-[0_18px_50px_rgba(0,0,0,0.6)] cursor-grabbing"
+                        : "text-muted-foreground/50 hover:bg-white/[0.07] hover:text-foreground cursor-grab"
                   }`}
                 >
                   <JiggleIcon Icon={Icon} />
@@ -1018,7 +1120,7 @@ function NavCapsule({
         {/* Module manager toggle */}
         <div className="flex-shrink-0" onMouseEnter={e => onHover("__manager", e)} onMouseLeave={onLeave}>
           <button
-            onClick={() => setManagerOpen(v => !v)}
+            onClick={() => { const willOpen = !managerOpen; setManagerOpen(willOpen); if (willOpen) { onCloseSettings(); setOpenFolderId(null); } }}
             aria-label="Manage modules"
             className={`${utilBtn} ${managerOpen ? "bg-white/[0.1] text-foreground" : "text-muted-foreground/50 hover:bg-white/[0.07] hover:text-foreground"}`}
           >
@@ -1029,7 +1131,7 @@ function NavCapsule({
         {/* Settings gear */}
         <div className="flex-shrink-0" onMouseEnter={e => onHover("__settings", e)} onMouseLeave={onLeave}>
           <button
-            onClick={onOpenSettings}
+            onClick={() => { onOpenSettings(); setManagerOpen(false); setOpenFolderId(null); }}
             aria-label="Settings"
             className={`${utilBtn} ${settingsOpen ? "bg-white/[0.1] text-foreground" : "text-muted-foreground/50 hover:bg-white/[0.07] hover:text-foreground"}`}
           >
@@ -1045,26 +1147,29 @@ function NavCapsule({
         )}
       </AnimatePresence>
 
-      {/* Folder popup — portalled to body */}
-      <AnimatePresence>
-        {openFolderId && folderAnchor && (() => {
-          const folder = folders.find(f => f.id === openFolderId);
-          if (!folder) return null;
-          return createPortal(
-            <FolderPopup
-              key={openFolderId}
-              folder={folder}
-              anchorRect={folderAnchor}
-              navPosition={navPosition}
-              activeId={activeId}
-              onSelectModule={id => { setActiveId(id); setOpenFolderId(null); }}
-              onRename={name => onRenameFolder(openFolderId, name)}
-              onRemoveModule={id => onRemoveFromFolder(openFolderId, id)}
-            />,
-            document.body,
-          );
-        })()}
-      </AnimatePresence>
+      {/* Folder popup — portalled to body. AnimatePresence must live INSIDE the
+          portal: it can't track a portal element as its own child. */}
+      {createPortal(
+        <AnimatePresence>
+          {openFolderId && folderAnchor && (() => {
+            const folder = folders.find(f => f.id === openFolderId);
+            if (!folder) return null;
+            return (
+              <FolderPopup
+                key={openFolderId}
+                folder={folder}
+                anchorRect={folderAnchor}
+                navPosition={navPosition}
+                activeId={activeId}
+                onSelectModule={id => { setActiveId(id); setOpenFolderId(null); }}
+                onRename={name => onRenameFolder(openFolderId, name)}
+                onRemoveModule={id => onRemoveFromFolder(openFolderId, id)}
+              />
+            );
+          })()}
+        </AnimatePresence>,
+        document.body,
+      )}
     </div>
   );
 }
@@ -1328,21 +1433,9 @@ function AppInner() {
     setActiveId(id);
   };
 
-  // Click-outside closes unpinned settings
-  const mainRef     = useRef<HTMLDivElement>(null);
-  const settingsRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const handler = (e: MouseEvent) => {
-      const target = e.target as HTMLElement;
-      const insideMain     = mainRef.current?.contains(target)     ?? false;
-      const insideSettings = settingsRef.current?.contains(target) ?? false;
-      if (insideMain && !insideSettings && !settingsPinned) {
-        setSettingsOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, [settingsPinned]);
+  // Settings close-on-outside-click is handled inside NavCapsule now (the panel
+  // is anchored to the nav), so no page-level handler is needed here.
+  const mainRef = useRef<HTMLDivElement>(null);
 
   // Content padding driven by nav position
   const mainStyle: React.CSSProperties = {
@@ -1358,7 +1451,9 @@ function AppInner() {
       <main className="absolute inset-0 overflow-hidden" style={mainStyle}>
         <div className="h-full flex flex-col">
           <div className="flex-1 min-h-0">
-            <active.Component />
+            <CenterScroll>
+              <active.Component />
+            </CenterScroll>
           </div>
         </div>
       </main>
@@ -1370,27 +1465,6 @@ function AppInner() {
         onQuestionClick={openHintContent}
       />
 
-      {/* Settings panel — positioned via drag state, animates from nav direction */}
-      <AnimatePresence>
-        {settingsOpen && (
-          <div
-            ref={settingsRef}
-            style={{ position: "fixed", left: settingsPos.x, top: settingsPos.y, zIndex: 60 }}
-          >
-            <SettingsPanel
-              onClose={() => setSettingsOpen(false)}
-              pinned={settingsPinned}
-              setPinned={(v) => { setSettingsPinned(v); localStorage.setItem("petra-settings-pinned", JSON.stringify(v)); }}
-              navPosition={navPosition}
-              setNavPosition={handleSetNavPosition}
-              activeModuleId={activeId}
-              navAnimOrigin={navPosition}
-              onHeaderPointerDown={handleSettingsHeaderPointerDown}
-            />
-          </div>
-        )}
-      </AnimatePresence>
-
       <NavCapsule
         activeId={activeId}
         setActiveId={handleSetActiveId}
@@ -1400,7 +1474,9 @@ function AppInner() {
         onToggleHidden={handleToggleHidden}
         onOpenSettings={toggleSettings}
         settingsOpen={settingsOpen}
+        onCloseSettings={() => setSettingsOpen(false)}
         navPosition={navPosition}
+        setNavPosition={handleSetNavPosition}
         folders={folders}
         onDropBin={handleDropBin}
         onDropFolder={handleDropFolder}

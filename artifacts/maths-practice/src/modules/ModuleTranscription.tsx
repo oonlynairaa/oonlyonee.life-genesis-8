@@ -34,7 +34,7 @@ export function ModuleTranscription() {
   if (hintOpen) return <RSVP text={DESCRIPTION} />;
 
   return (
-    <div className="min-h-full flex flex-col py-10 px-8 gap-8 max-w-2xl mx-auto w-full">
+    <div className="w-full flex flex-col py-10 px-8 gap-8 max-w-2xl mx-auto">
 
       <ComingSoon description={DESCRIPTION} />
 

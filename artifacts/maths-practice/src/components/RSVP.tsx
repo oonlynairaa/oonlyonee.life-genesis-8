@@ -13,7 +13,7 @@
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Play, Pause, RotateCcw } from "lucide-react";
-import { useRSVP } from "@/contexts/RSVPContext";
+import { useRSVP, type PivotAlign } from "@/contexts/RSVPContext";
 
 interface RSVPProps {
   text:       string;
@@ -29,10 +29,12 @@ function IntroPhase({
   text,
   readDuration,
   onDone,
+  autoAdvance,
 }: {
   text:         string;
   readDuration: number;   // seconds
   onDone:       () => void;
+  autoAdvance:  boolean;  // when false, the passage just stays (no countdown / no flash)
 }) {
   const [sub,       setSub]       = useState<"typing" | "reading">("typing");
   const [charIndex, setCharIndex] = useState(0);
@@ -68,9 +70,9 @@ function IntroPhase({
     return () => clearInterval(id);
   }, [sub]);
 
-  // ── Countdown during reading ──
+  // ── Countdown during reading (only when a flash follows) ──
   useEffect(() => {
-    if (sub !== "reading") return;
+    if (sub !== "reading" || !autoAdvance) return;
     const id = setInterval(() => {
       setReadMs((ms) => {
         const next = ms + TICK_MS;
@@ -106,9 +108,9 @@ function IntroPhase({
         )}
       </p>
 
-      {/* Countdown bar — appears once typing finishes */}
+      {/* Countdown bar — only when a flash follows the passage */}
       <AnimatePresence>
-        {sub === "reading" && (
+        {sub === "reading" && autoAdvance && (
           <motion.div
             key="bar"
             initial={{ opacity: 0 }}
@@ -135,10 +137,69 @@ function IntroPhase({
   );
 }
 
+// ─── Pivot word ──────────────────────────────────────────────────────────────
+// Renders a chunk with one stationary, primary-coloured pivot character so the
+// word does not visually shift between flashes. Punctuation is rendered fainter
+// and is excluded from the pivot/size calculation.
+
+const isLetter = (ch: string) => /[\p{L}\p{N}]/u.test(ch);
+
+function renderPart(arr: string[], keyOffset: number) {
+  return arr.map((c, i) =>
+    isLetter(c)
+      ? <span key={keyOffset + i}>{c}</span>
+      : <span key={keyOffset + i} className="text-foreground/25">{c}</span>
+  );
+}
+
+function PivotWord({ word, align }: { word: string; align: PivotAlign }) {
+  const chars = Array.from(word);
+  // Letter indices only — punctuation never contributes to the pivot/size math.
+  const letterIdx = chars.map((c, i) => (isLetter(c) ? i : -1)).filter((i) => i >= 0);
+
+  if (letterIdx.length === 0) {
+    return <span className="text-foreground/25 font-mono text-lg font-semibold tracking-widest">{word}</span>;
+  }
+
+  const pivotPos =
+    align === "left"
+      ? letterIdx[0]                                      // first letter
+      : letterIdx[Math.floor((letterIdx.length - 1) / 2)]; // middle-most letter
+
+  const before = chars.slice(0, pivotPos);
+  const pivot  = chars[pivotPos];
+  const after  = chars.slice(pivotPos + 1);
+
+  const base = "font-mono text-lg font-semibold tracking-widest text-foreground/55 select-none whitespace-pre";
+
+  if (align === "left") {
+    // First (coloured) letter anchored at a fixed left position; word flows right.
+    return (
+      <div className="w-full flex justify-start pl-[18%]">
+        <span className={base}>
+          {renderPart(before, 0)}
+          <span className="text-primary">{pivot}</span>
+          {renderPart(after, 1000)}
+        </span>
+      </div>
+    );
+  }
+
+  // Centre: classic ORP — the pivot stays pinned to the exact centre, the two
+  // sides balance around it, so the coloured character never moves.
+  return (
+    <div className={`w-full flex items-baseline justify-center ${base}`}>
+      <span className="flex-1 text-right">{renderPart(before, 0)}</span>
+      <span className="text-primary px-px">{pivot}</span>
+      <span className="flex-1 text-left">{renderPart(after, 1000)}</span>
+    </div>
+  );
+}
+
 // ─── Flash phase ──────────────────────────────────────────────────────────────
 
 function FlashPhase({ text }: { text: string }) {
-  const { wpm, chunkSize } = useRSVP();
+  const { wpm, chunkSize, pivotAlign } = useRSVP();
 
   const allWords = text.trim().split(/\s+/);
   const chunks: string[] = [];
@@ -166,11 +227,9 @@ function FlashPhase({ text }: { text: string }) {
   const restart = () => { setIndex(0); setPlaying(true); };
 
   return (
-    <div className="flex flex-col items-center gap-2">
-      <div className="h-8 flex items-center justify-center">
-        <span className="text-lg font-mono font-semibold tracking-widest text-foreground/50 select-none">
-          {chunks[index]}
-        </span>
+    <div className="flex flex-col items-center gap-2 w-full">
+      <div className="h-8 w-full max-w-md flex items-center">
+        <PivotWord word={chunks[index] ?? ""} align={pivotAlign} />
       </div>
 
       <div className="w-full max-w-xs bg-secondary rounded-full h-px">
@@ -202,15 +261,17 @@ function FlashPhase({ text }: { text: string }) {
 // ─── Root ─────────────────────────────────────────────────────────────────────
 
 export function RSVP({ text, className }: RSVPProps) {
-  const { enabled, introEnabled, introDuration } = useRSVP();
+  const { enabled, introEnabled, flashEnabled, introDuration } = useRSVP();
 
+  // intro on  → show the passage first (then flash, only if flash is on)
+  // intro off → flash only (the context guarantees flash is on in that case)
   const [stage, setStage] = useState<"intro" | "flash">(
     introEnabled ? "intro" : "flash"
   );
 
   useEffect(() => {
     setStage(introEnabled ? "intro" : "flash");
-  }, [text, introEnabled, introDuration]);
+  }, [text, introEnabled, flashEnabled, introDuration]);
 
   if (!enabled) return null;
 
@@ -233,6 +294,7 @@ export function RSVP({ text, className }: RSVPProps) {
             <IntroPhase
               text={text}
               readDuration={introDuration}
+              autoAdvance={flashEnabled}
               onDone={() => setStage("flash")}
             />
           </motion.div>

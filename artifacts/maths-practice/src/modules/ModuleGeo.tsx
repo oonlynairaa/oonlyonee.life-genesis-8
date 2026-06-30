@@ -345,7 +345,7 @@ export function ModuleGeo() {
   ];
 
   return (
-    <div className="min-h-full flex flex-col py-10 px-8 gap-8 max-w-3xl mx-auto w-full">
+    <div className="w-full flex flex-col py-10 px-8 gap-8 max-w-3xl mx-auto">
 
       {/* Main tabs */}
       <div className="flex gap-1 bg-secondary/40 rounded-xl p-1 w-fit">

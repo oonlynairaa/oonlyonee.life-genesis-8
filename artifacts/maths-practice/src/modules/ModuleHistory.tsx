@@ -140,7 +140,7 @@ export function ModuleHistory() {
 
       {/* ── Header ── */}
       <div className="px-8 py-6 border-b border-border/30">
-        <div className="flex items-center justify-between gap-4">
+        <div className="flex items-center justify-between gap-4 max-w-2xl mx-auto w-full">
           <div />
           <button
             onClick={refresh}
@@ -159,17 +159,19 @@ export function ModuleHistory() {
 
       {/* ── Timeline ── */}
       <div className="flex-1 overflow-y-auto px-8 py-4">
-        {isEmpty ? (
-          <div className="text-center py-12">
-            <p className="text-xs font-mono text-muted-foreground/30">
-              No activity yet — start using modules to build your history
-            </p>
-          </div>
-        ) : (
-          groups.map(({ day, items }) => (
-            <DaySection key={day} day={day} items={items} />
-          ))
-        )}
+        <div className="max-w-2xl mx-auto w-full">
+          {isEmpty ? (
+            <div className="text-center py-12">
+              <p className="text-xs font-mono text-muted-foreground/30">
+                No activity yet — start using modules to build your history
+              </p>
+            </div>
+          ) : (
+            groups.map(({ day, items }) => (
+              <DaySection key={day} day={day} items={items} />
+            ))
+          )}
+        </div>
       </div>
     </div>
   );

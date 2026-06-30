@@ -217,6 +217,18 @@
   }
 }
 
+/* Scrollbars are never visible anywhere. Scrolling stays functional; the
+   amount/position is communicated by the custom ScrollTicks indicator instead. */
+* {
+  scrollbar-width: none;       /* Firefox */
+  -ms-overflow-style: none;    /* old Edge/IE */
+}
+*::-webkit-scrollbar {
+  width: 0 !important;
+  height: 0 !important;
+  display: none !important;    /* Chromium / WebKit */
+}
+
 @keyframes blink {
   0%, 100% { opacity: 1; }
   50% { opacity: 0; }

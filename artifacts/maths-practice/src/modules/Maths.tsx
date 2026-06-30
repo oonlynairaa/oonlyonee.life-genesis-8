@@ -194,14 +194,14 @@ export function MathsPractice() {
 
   // ── Render helpers ───────────────────────────────────────────────────────
   const opBtnClass = (active: boolean) =>
-    `w-10 h-9 rounded-lg text-base font-bold font-mono transition-all duration-150 select-none ${
+    `w-10 h-9 rounded-xl text-base font-bold font-mono transition-all duration-150 select-none ${
       active
         ? "bg-primary text-primary-foreground shadow-md shadow-primary/25"
         : "text-muted-foreground hover:text-foreground hover:bg-white/5"
     }`;
 
   const diffBtnClass = (active: boolean) =>
-    `px-3 h-9 rounded-lg text-[11px] font-semibold tracking-wide capitalize transition-all duration-150 select-none ${
+    `px-3 h-9 rounded-xl text-[11px] font-semibold tracking-wide capitalize transition-all duration-150 select-none ${
       active
         ? "bg-primary text-primary-foreground shadow-md shadow-primary/25"
         : "text-muted-foreground hover:text-foreground hover:bg-white/5"
@@ -209,7 +209,7 @@ export function MathsPractice() {
 
   if (!question) {
     return (
-      <div className="min-h-[100dvh] flex items-center justify-center bg-background">
+      <div className="min-h-full flex items-center justify-center bg-background">
         <div className="w-16 h-16 border-4 border-primary border-t-transparent rounded-full animate-spin" />
       </div>
     );
@@ -218,7 +218,7 @@ export function MathsPractice() {
   const displayColor = input.length > 0 ? "text-foreground" : "text-muted-foreground/30";
 
   return (
-    <div className="min-h-[100dvh] w-full bg-background flex flex-col items-center pt-6 pb-8 px-4 selection:bg-primary/30">
+    <div className="w-full bg-background flex flex-col items-center justify-center py-6 px-4 selection:bg-primary/30">
 
       {/* Hidden keyboard input */}
       <input autoFocus value="" onChange={() => {}} onKeyDown={handleInputKeyDown} aria-hidden className="sr-only" readOnly={false} />
