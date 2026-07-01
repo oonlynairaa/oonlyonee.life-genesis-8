@@ -1,79 +1,233 @@
-import { useState, useMemo, useRef, useEffect, useCallback } from "react";
-import { FileText, Monitor, Table2, Pencil, Plus, X, Eraser, Trash2, Undo2, Download } from "lucide-react";
+import { useState, useRef, useEffect, useCallback } from "react";
+import { motion, AnimatePresence } from "framer-motion";
+import { Table2, FileText, Monitor, Pencil, Plus, Eraser, Trash2, Undo2, Download, Layers } from "lucide-react";
+import { CardSlot } from "@/components/CardSlots";
+
+// ═══════════════════════════════════════════════════════════════════════════
+// MODULE: Sheet
+// One large centred floating workspace card. The module title + mode selector
+// stay fixed at the top; only the workspace below changes. Switching modes
+// swipes the content in the matching direction (the app's standard easing).
+// Workbooks are replaced by "piles" — a pile holds multiple sheets (tabs).
+// The Sheet workspace is an effectively-infinite virtualized grid that grows as
+// you scroll, so the end is never exposed.
+// ═══════════════════════════════════════════════════════════════════════════
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-type SheetType = "notes" | "slides" | "spreadsheet" | "drawing";
+type Mode = "cells" | "sheet" | "presentation" | "draw";
 
-interface Sheet {
-  id:        string;
-  moduleId:  string | null;   // null = Recents
-  name:      string;
-  type:      SheetType;
-  content:   unknown;
-  createdAt: number;
+const MODES: { id: Mode; label: string; Icon: React.ComponentType<{ className?: string }> }[] = [
+  { id: "cells",        label: "Cells",        Icon: Table2   },
+  { id: "sheet",        label: "Sheet",        Icon: FileText },
+  { id: "presentation", label: "Presentation", Icon: Monitor  },
+  { id: "draw",         label: "Draw",         Icon: Pencil   },
+];
+
+interface Slide { id: string; title: string; subtitle: string; }
+
+interface PileSheet {
+  id:      string;
+  name:    string;
+  mode:    Mode;
+  cells:   Record<string, string>;
+  slides:  Slide[];
+  drawing: string | null;
 }
 
-const COLS = ["A","B","C","D","E","F","G","H","I","J","K","L"];
-const ROWS = Array.from({ length: 30 }, (_, i) => i + 1);
-
-// ─── Drawing constants ────────────────────────────────────────────────────────────
-
-const PALETTE = [
-  "#ffffff","#cbd5e1","#94a3b8","#475569",
-  "#f87171","#fb923c","#fbbf24","#a3e635",
-  "#34d399","#22d3ee","#818cf8","#f472b6",
-  "#0f172a",
-];
-const BRUSH_SIZES = [2, 5, 10, 18, 30];
+interface Pile { id: string; name: string; sheets: PileSheet[]; activeSheetId: string; }
 
 // ─── Storage ────────────────────────────────────────────────────────────────────
 
-const SHEET_KEY       = "petra-sheets-v1";
-const ACTIVE_SHEET_KEY = "petra-sheets-active";
+const PILE_KEY        = "petra-piles-v2";
 
 function load<T>(key: string, fallback: T): T {
   try { return JSON.parse(localStorage.getItem(key) ?? "null") ?? fallback; }
   catch { return fallback; }
 }
-function saveSheets(sheets: Sheet[]) { localStorage.setItem(SHEET_KEY, JSON.stringify(sheets)); }
-function saveActive(id: string)      { localStorage.setItem(ACTIVE_SHEET_KEY, JSON.stringify(id)); }
 
-// ─── Module catalogue for add-menu ─────────────────────────────────────────────────────
+const uid = () => Math.random().toString(36).slice(2, 10);
 
-const MODULE_CATALOG: { id: string; label: string; comingSoon?: boolean }[] = [
-  { id: "spider",        label: "Brain Map"   },
-  { id: "maths",         label: "Maths"       },
-  { id: "memory",        label: "Memory"      },
-  { id: "logic",         label: "Logic"       },
-  { id: "news",          label: "Patch"       },
-  { id: "geography",     label: "Navigate"    },
-  { id: "politics",      label: "Politics"    },
-  { id: "transcription", label: "Voice"       },
-  { id: "exercise",      label: "Exercise"    },
-  { id: "finance",       label: "Finance"     },
-  { id: "drawing",       label: "Draw"        },
-  { id: "sheet",         label: "Sheet"       },
-  { id: "worldhistory",  label: "History",    comingSoon: true },
-  { id: "skills",        label: "Skills"      },
+function newSheet(name: string, mode: Mode = "cells"): PileSheet {
+  return { id: uid(), name, mode, cells: {}, slides: [{ id: "1", title: "", subtitle: "" }], drawing: null };
+}
+function newPile(name: string): Pile {
+  const s = newSheet("Sheet 1");
+  return { id: uid(), name, sheets: [s], activeSheetId: s.id };
+}
+
+// Excel-style column labels: A, B … Z, AA, AB …
+function colLabel(n: number): string {
+  let s = ""; let x = n + 1;
+  while (x > 0) { const r = (x - 1) % 26; s = String.fromCharCode(65 + r) + s; x = Math.floor((x - 1) / 26); }
+  return s;
+}
+
+const hideScroll = "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
+
+// ─── Virtualized infinite grid ───────────────────────────────────────────────────
+
+const CW = 92;   // cell width
+const CH = 28;   // cell height
+const RHW = 48;  // row-header width
+const COLH = 26; // column-header height
+
+function VirtualGrid({ cells, onChange }: { cells: Record<string, string>; onChange: (cells: Record<string, string>) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [view, setView]     = useState({ top: 0, left: 0, w: 0, h: 0 });
+  const [extent, setExtent] = useState({ rows: 120, cols: 40 });
+
+  const measure = useCallback(() => {
+    const el = ref.current; if (!el) return;
+    setView({ top: el.scrollTop, left: el.scrollLeft, w: el.clientWidth, h: el.clientHeight });
+    // Grow the virtual extent ahead of the scroll so an end is never reached.
+    const needRows = Math.ceil((el.scrollTop  + el.clientHeight) / CH) + 30;
+    const needCols = Math.ceil((el.scrollLeft + el.clientWidth)  / CW) + 12;
+    setExtent(prev => ({
+      rows: needRows > prev.rows ? needRows + 80 : prev.rows,
+      cols: needCols > prev.cols ? needCols + 24 : prev.cols,
+    }));
+  }, []);
+
+  useEffect(() => { measure(); }, [measure]);
+
+  const startRow = Math.max(0, Math.floor(view.top  / CH) - 2);
+  const endRow   = Math.min(extent.rows, Math.ceil((view.top  + view.h) / CH) + 2);
+  const startCol = Math.max(0, Math.floor(view.left / CW) - 1);
+  const endCol   = Math.min(extent.cols, Math.ceil((view.left + view.w) / CW) + 1);
+
+  const rows: number[] = []; for (let r = startRow; r < endRow; r++) rows.push(r);
+  const cols: number[] = []; for (let c = startCol; c < endCol; c++) cols.push(c);
+
+  const set = (key: string, val: string) => {
+    const next = { ...cells };
+    if (val === "") delete next[key]; else next[key] = val;
+    onChange(next);
+  };
+
+  return (
+    <div ref={ref} onScroll={measure} className={`relative w-full h-full overflow-auto ${hideScroll}`}>
+      <div style={{ position: "relative", width: RHW + extent.cols * CW, height: COLH + extent.rows * CH }}>
+        {/* Cells */}
+        {rows.map(r => cols.map(c => {
+          const key = colLabel(c) + (r + 1);
+          return (
+            <input
+              key={key}
+              value={cells[key] ?? ""}
+              onChange={e => set(key, e.target.value)}
+              className="absolute bg-transparent border-r border-b border-white/[0.05] px-1.5 text-xs font-mono text-foreground outline-none focus:bg-primary/10 focus:border-primary/40"
+              style={{ left: RHW + c * CW, top: COLH + r * CH, width: CW, height: CH, zIndex: 1 }}
+            />
+          );
+        }))}
+        {/* Column headers — follow vertical scroll so they stay pinned to the top */}
+        {cols.map(c => (
+          <div key={"ch" + c}
+            className="absolute flex items-center justify-center text-[10px] font-mono text-muted-foreground/60 bg-background/92 border-r border-b border-white/[0.08]"
+            style={{ left: RHW + c * CW, top: view.top, width: CW, height: COLH, zIndex: 20 }}>
+            {colLabel(c)}
+          </div>
+        ))}
+        {/* Row headers — follow horizontal scroll so they stay pinned to the left */}
+        {rows.map(r => (
+          <div key={"rh" + r}
+            className="absolute flex items-center justify-center text-[10px] font-mono text-muted-foreground/45 bg-background/92 border-r border-b border-white/[0.06]"
+            style={{ left: view.left, top: COLH + r * CH, width: RHW, height: CH, zIndex: 20 }}>
+            {r + 1}
+          </div>
+        ))}
+        {/* Corner */}
+        <div className="absolute bg-background/95 border-r border-b border-white/10"
+          style={{ left: view.left, top: view.top, width: RHW, height: COLH, zIndex: 30 }} />
+      </div>
+    </div>
+  );
+}
+
+// ─── Presentation (slides) ───────────────────────────────────────────────────────
+
+function SlidesBody({ slides, onChange }: { slides: Slide[]; onChange: (s: Slide[]) => void }) {
+  const list = slides.length > 0 ? slides : [{ id: "1", title: "", subtitle: "" }];
+  const [activeIdx, setActiveIdx] = useState(0);
+
+  const patch = (i: number, p: Partial<Slide>) => onChange(list.map((s, idx) => (idx === i ? { ...s, ...p } : s)));
+  const add   = () => { onChange([...list, { id: uid(), title: "", subtitle: "" }]); setActiveIdx(list.length); };
+  const active = list[activeIdx] ?? list[0];
+
+  return (
+    <>
+      {/* Slide previews → standalone card floating to the LEFT of the main card.
+          The add control is its own capsule (with tooltip) below the previews. */}
+      <CardSlot slot="left">
+        <div className="flex flex-col items-center gap-2 max-h-full">
+          <div className={`flex flex-col items-center gap-3 p-2.5 rounded-2xl bg-background/85 backdrop-blur-2xl border border-white/[0.08] shadow-[0_16px_50px_rgba(0,0,0,0.5)] overflow-y-auto ${hideScroll}`}>
+            {list.map((slide, i) => (
+              <button key={slide.id} onClick={() => setActiveIdx(i)} className="flex flex-col items-center gap-1 flex-shrink-0">
+                <div className={`w-[52px] h-[33px] bg-background rounded-sm border-2 overflow-hidden flex flex-col ${i === activeIdx ? "border-primary/70" : "border-white/15"}`}>
+                  {slide.title && (
+                    <div className="flex-1 flex items-center justify-center px-0.5">
+                      <span className="text-[4px] text-muted-foreground/70 truncate w-full text-center leading-tight">{slide.title}</span>
+                    </div>
+                  )}
+                </div>
+                <span className="text-[9px] text-muted-foreground/50">{i + 1}</span>
+              </button>
+            ))}
+          </div>
+          <button onClick={add} title="Add slide" aria-label="Add slide"
+            className="w-9 h-9 flex-shrink-0 rounded-full flex items-center justify-center bg-background/85 backdrop-blur-2xl border border-white/[0.08] shadow-[0_8px_30px_rgba(0,0,0,0.45)] text-muted-foreground/60 hover:text-foreground hover:bg-white/[0.06] transition-colors">
+            <Plus className="w-4 h-4" />
+          </button>
+        </div>
+      </CardSlot>
+
+      {/* Slide canvas — fills the card */}
+      <div className="h-full w-full flex items-center justify-center overflow-auto p-10">
+        <div className="w-full max-w-3xl aspect-[16/9] bg-background shadow-md shadow-black/20 rounded-xl flex flex-col border border-white/[0.08]">
+          <div className="flex-[2] flex items-center justify-center px-14 border-b border-white/[0.06]">
+            <input value={active.title} onChange={e => patch(activeIdx, { title: e.target.value })} placeholder="Click to add title"
+              className="w-full text-center text-2xl text-foreground bg-transparent outline-none placeholder:text-muted-foreground/25 font-light" />
+          </div>
+          <div className="flex-[1] flex items-center justify-center px-14">
+            <input value={active.subtitle} onChange={e => patch(activeIdx, { subtitle: e.target.value })} placeholder="Click to add subtitle"
+              className="w-full text-center text-sm text-muted-foreground bg-transparent outline-none placeholder:text-muted-foreground/25" />
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
+
+// ─── Draw ────────────────────────────────────────────────────────────────────────
+
+const PALETTE = [
+  "#ffffff", "#cbd5e1", "#94a3b8", "#475569",
+  "#f87171", "#fb923c", "#fbbf24", "#a3e635",
+  "#34d399", "#22d3ee", "#818cf8", "#f472b6", "#0f172a",
 ];
-
-// ─── Helpers ────────────────────────────────────────────────────────────────────
+const BRUSH_SIZES = [2, 5, 10, 18, 30];
 
 function getPos(e: MouseEvent | TouchEvent, canvas: HTMLCanvasElement) {
   const rect = canvas.getBoundingClientRect();
-  const scaleX = canvas.width  / rect.width;
-  const scaleY = canvas.height / rect.height;
+  const sx = canvas.width / rect.width, sy = canvas.height / rect.height;
   if ("touches" in e && e.touches.length > 0) {
-    return { x: (e.touches[0].clientX - rect.left) * scaleX, y: (e.touches[0].clientY - rect.top) * scaleY };
+    return { x: (e.touches[0].clientX - rect.left) * sx, y: (e.touches[0].clientY - rect.top) * sy };
   }
   const me = e as MouseEvent;
-  return { x: (me.clientX - rect.left) * scaleX, y: (me.clientY - rect.top) * scaleY };
+  return { x: (me.clientX - rect.left) * sx, y: (me.clientY - rect.top) * sy };
 }
 
-// ─── DrawingBody ───────────────────────────────────────────────────────────────────
+function ToolBtn({ active, onClick, title, children }: { active?: boolean; onClick: () => void; title: string; children: React.ReactNode }) {
+  return (
+    <button onClick={onClick} title={title}
+      className={`w-9 h-9 rounded-xl flex items-center justify-center transition-all duration-150 ${active ? "bg-primary text-primary-foreground shadow-md shadow-primary/30" : "text-muted-foreground/60 hover:bg-white/[0.06] hover:text-foreground"}`}>
+      {children}
+    </button>
+  );
+}
 
-function DrawingBody({ sheet, onChange }: { sheet: Sheet; onChange: (s: Sheet) => void }) {
+function DrawingBody({ sheetId, value, onChange }: { sheetId: string; value: string | null; onChange: (dataUrl: string) => void }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [tool,  setTool]  = useState<"brush" | "eraser">("brush");
   const [color, setColor] = useState("#ffffff");
@@ -83,176 +237,129 @@ function DrawingBody({ sheet, onChange }: { sheet: Sheet; onChange: (s: Sheet) =
   const lastPos = useRef<{ x: number; y: number } | null>(null);
   const history = useRef<ImageData[]>([]);
   const [canUndo, setCanUndo] = useState(false);
-
-  // Refs so event handlers stay stable
-  const sheetRef     = useRef(sheet);
-  const onChangeRef  = useRef(onChange);
-  sheetRef.current   = sheet;
-  onChangeRef.current = onChange;
+  const onChangeRef = useRef(onChange); onChangeRef.current = onChange;
 
   const saveCanvas = useCallback(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    onChangeRef.current({ ...sheetRef.current, content: canvas.toDataURL("image/png") });
+    const c = canvasRef.current; if (!c) return;
+    onChangeRef.current(c.toDataURL("image/png"));
   }, []);
 
   const saveState = useCallback(() => {
-    const canvas = canvasRef.current;
-    const ctx    = canvas?.getContext("2d");
-    if (!canvas || !ctx) return;
-    history.current.push(ctx.getImageData(0, 0, canvas.width, canvas.height));
+    const c = canvasRef.current; const ctx = c?.getContext("2d");
+    if (!c || !ctx) return;
+    history.current.push(ctx.getImageData(0, 0, c.width, c.height));
     if (history.current.length > 40) history.current.shift();
     setCanUndo(history.current.length > 0);
   }, []);
 
   const undo = useCallback(() => {
-    const canvas = canvasRef.current;
-    const ctx    = canvas?.getContext("2d");
-    if (!canvas || !ctx || history.current.length === 0) return;
-    const state = history.current.pop()!;
-    ctx.putImageData(state, 0, 0);
+    const c = canvasRef.current; const ctx = c?.getContext("2d");
+    if (!c || !ctx || history.current.length === 0) return;
+    ctx.putImageData(history.current.pop()!, 0, 0);
     setCanUndo(history.current.length > 0);
     saveCanvas();
   }, [saveCanvas]);
 
   const clear = useCallback(() => {
-    const canvas = canvasRef.current;
-    const ctx    = canvas?.getContext("2d");
-    if (!canvas || !ctx) return;
+    const c = canvasRef.current; const ctx = c?.getContext("2d");
+    if (!c || !ctx) return;
     saveState();
-    ctx.fillStyle = "#0a0a0f";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "#0a0a0f"; ctx.fillRect(0, 0, c.width, c.height);
     saveCanvas();
   }, [saveState, saveCanvas]);
 
   const download = useCallback(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const link = document.createElement("a");
-    link.download = `drawing-${Date.now()}.png`;
-    link.href = canvas.toDataURL("image/png");
-    link.click();
+    const c = canvasRef.current; if (!c) return;
+    const a = document.createElement("a");
+    a.download = "drawing.png"; a.href = c.toDataURL("image/png"); a.click();
   }, []);
 
-  // Load saved image or fill background on sheet change
+  // Load saved image / fill background on sheet change
   useEffect(() => {
-    const canvas = canvasRef.current;
-    const ctx    = canvas?.getContext("2d");
-    if (!canvas || !ctx) return;
-    const saved = sheet.content as string | undefined;
-    if (saved && typeof saved === "string" && saved.startsWith("data:")) {
+    const c = canvasRef.current; const ctx = c?.getContext("2d");
+    if (!c || !ctx) return;
+    if (value && typeof value === "string" && value.startsWith("data:")) {
       const img = new Image();
       img.onload = () => ctx.drawImage(img, 0, 0);
-      img.src = saved;
+      img.src = value;
     } else {
-      ctx.fillStyle = "#0a0a0f";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = "#0a0a0f"; ctx.fillRect(0, 0, c.width, c.height);
     }
-    ctx.lineCap  = "round";
-    ctx.lineJoin = "round";
-    history.current = [];
-    setCanUndo(false);
-  }, [sheet.id]);
+    ctx.lineCap = "round"; ctx.lineJoin = "round";
+    history.current = []; setCanUndo(false);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sheetId]);
 
-  // Wire canvas events
   useEffect(() => {
-    const canvas = canvasRef.current;
-    const ctx    = canvas?.getContext("2d");
-    if (!canvas || !ctx) return;
-
+    const c = canvasRef.current; const ctx = c?.getContext("2d");
+    if (!c || !ctx) return;
     const start = (e: MouseEvent | TouchEvent) => {
-      e.preventDefault();
-      saveState();
-      drawing.current = true;
-      const pos = getPos(e, canvas);
-      lastPos.current = pos;
+      e.preventDefault(); saveState(); drawing.current = true;
+      const p = getPos(e, c); lastPos.current = p;
       ctx.globalCompositeOperation = tool === "eraser" ? "destination-out" : "source-over";
-      ctx.fillStyle = color;
-      ctx.beginPath();
-      ctx.arc(pos.x, pos.y, size / 2, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.fillStyle = color; ctx.beginPath(); ctx.arc(p.x, p.y, size / 2, 0, Math.PI * 2); ctx.fill();
     };
-
     const move = (e: MouseEvent | TouchEvent) => {
       e.preventDefault();
       if (!drawing.current || !lastPos.current) return;
-      const pos = getPos(e, canvas);
+      const p = getPos(e, c);
       ctx.globalCompositeOperation = tool === "eraser" ? "destination-out" : "source-over";
-      ctx.strokeStyle = color;
-      ctx.lineWidth   = size;
-      ctx.beginPath();
-      ctx.moveTo(lastPos.current.x, lastPos.current.y);
-      ctx.lineTo(pos.x, pos.y);
-      ctx.stroke();
-      lastPos.current = pos;
+      ctx.strokeStyle = color; ctx.lineWidth = size;
+      ctx.beginPath(); ctx.moveTo(lastPos.current.x, lastPos.current.y); ctx.lineTo(p.x, p.y); ctx.stroke();
+      lastPos.current = p;
     };
-
     const end = () => { drawing.current = false; lastPos.current = null; saveCanvas(); };
-
-    canvas.addEventListener("mousedown",  start, { passive: false });
-    canvas.addEventListener("mousemove",  move,  { passive: false });
-    canvas.addEventListener("mouseup",    end);
-    canvas.addEventListener("mouseleave", end);
-    canvas.addEventListener("touchstart", start, { passive: false });
-    canvas.addEventListener("touchmove",  move,  { passive: false });
-    canvas.addEventListener("touchend",   end);
-
+    c.addEventListener("mousedown", start, { passive: false });
+    c.addEventListener("mousemove", move, { passive: false });
+    c.addEventListener("mouseup", end);
+    c.addEventListener("mouseleave", end);
+    c.addEventListener("touchstart", start, { passive: false });
+    c.addEventListener("touchmove", move, { passive: false });
+    c.addEventListener("touchend", end);
     return () => {
-      canvas.removeEventListener("mousedown",  start);
-      canvas.removeEventListener("mousemove",  move);
-      canvas.removeEventListener("mouseup",    end);
-      canvas.removeEventListener("mouseleave", end);
-      canvas.removeEventListener("touchstart", start);
-      canvas.removeEventListener("touchmove",  move);
-      canvas.removeEventListener("touchend",   end);
+      c.removeEventListener("mousedown", start); c.removeEventListener("mousemove", move);
+      c.removeEventListener("mouseup", end); c.removeEventListener("mouseleave", end);
+      c.removeEventListener("touchstart", start); c.removeEventListener("touchmove", move);
+      c.removeEventListener("touchend", end);
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tool, color, size]);
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
-      {/* Toolbar */}
-      <div className="flex items-center gap-3 px-5 py-3 border-b border-border/30 flex-shrink-0 flex-wrap">
+      <div className="flex items-center gap-3 px-5 py-2.5 border-b border-white/[0.06] flex-shrink-0 flex-wrap">
         <div className="flex items-center gap-1">
           <ToolBtn active={tool === "brush"}  onClick={() => setTool("brush")}  title="Brush"><Pencil className="w-4 h-4" /></ToolBtn>
           <ToolBtn active={tool === "eraser"} onClick={() => setTool("eraser")} title="Eraser"><Eraser className="w-4 h-4" /></ToolBtn>
         </div>
-        <div className="w-px h-6 bg-border/40" />
+        <div className="w-px h-6 bg-white/10" />
         <div className="flex items-center gap-1.5">
-          {BRUSH_SIZES.map((s) => (
+          {BRUSH_SIZES.map(s => (
             <button key={s} onClick={() => setSize(s)} title={`${s}px`}
-              className={`rounded-full flex-shrink-0 transition-all duration-150 ${size === s ? "bg-primary shadow-md shadow-primary/30" : "bg-secondary/60 hover:bg-secondary"}`}
-              style={{ width: Math.max(s, 8), height: Math.max(s, 8) }}
-            />
+              className={`rounded-full flex-shrink-0 transition-all duration-150 ${size === s ? "bg-primary shadow-md shadow-primary/30" : "bg-white/15 hover:bg-white/25"}`}
+              style={{ width: Math.max(s, 8), height: Math.max(s, 8) }} />
           ))}
         </div>
-        <div className="w-px h-6 bg-border/40" />
+        <div className="w-px h-6 bg-white/10" />
         <div className="flex items-center gap-1 flex-wrap">
-          {PALETTE.map((c) => (
+          {PALETTE.map(c => (
             <button key={c} onClick={() => { setColor(c); setTool("brush"); }} title={c}
               className="rounded-full transition-transform hover:scale-110 flex-shrink-0"
               style={{ width: 18, height: 18, background: c,
-                outline: color === c ? "2px solid hsl(262 70% 70%)" : "none",
-                outlineOffset: "2px",
-                border: c === "#0f172a" ? "1px solid hsl(0 0% 30%)" : "none" }}
-            />
+                outline: color === c ? "2px solid hsl(262 70% 70%)" : "none", outlineOffset: "2px",
+                border: c === "#0f172a" ? "1px solid hsl(0 0% 30%)" : "none" }} />
           ))}
           <label title="Custom colour"
-            className="w-[18px] h-[18px] rounded-full cursor-pointer flex-shrink-0 overflow-hidden border border-border/40 hover:scale-110 transition-transform"
+            className="w-[18px] h-[18px] rounded-full cursor-pointer flex-shrink-0 overflow-hidden border border-white/20 hover:scale-110 transition-transform"
             style={{ background: "conic-gradient(red, yellow, lime, cyan, blue, magenta, red)" }}>
-            <input type="color" className="sr-only" value={color}
-              onChange={(e) => { setColor(e.target.value); setTool("brush"); }} />
+            <input type="color" className="sr-only" value={color} onChange={e => { setColor(e.target.value); setTool("brush"); }} />
           </label>
         </div>
-        <div className="w-px h-6 bg-border/40" />
+        <div className="w-px h-6 bg-white/10" />
         <div className="flex items-center gap-1">
           <ToolBtn onClick={undo}     title="Undo"     active={false}><Undo2    className={`w-4 h-4 ${!canUndo ? "opacity-30" : ""}`} /></ToolBtn>
           <ToolBtn onClick={clear}    title="Clear"    active={false}><Trash2   className="w-4 h-4" /></ToolBtn>
           <ToolBtn onClick={download} title="Download" active={false}><Download className="w-4 h-4" /></ToolBtn>
-        </div>
-        <div className="ml-auto flex items-center gap-2">
-          <div className="w-4 h-4 rounded-full border border-border/40" style={{ background: tool === "eraser" ? "transparent" : color }} />
-          <span className="text-[10px] font-mono text-muted-foreground/30 capitalize">{tool} · {size}px</span>
         </div>
       </div>
       <div className="flex-1 overflow-hidden flex items-stretch bg-[#0a0a0f]">
@@ -263,230 +370,142 @@ function DrawingBody({ sheet, onChange }: { sheet: Sheet; onChange: (s: Sheet) =
   );
 }
 
-function ToolBtn({ active, onClick, title, children }: { active?: boolean; onClick: () => void; title: string; children: React.ReactNode }) {
+// ─── Sheet (A4 page) — coming soon ─────────────────────────────────────────────────
+
+function SheetPageSoon() {
+  const lines = [90, 70, 82, 60, 76, 50, 66, 72, 44];
   return (
-    <button onClick={onClick} title={title}
-      className={`w-9 h-9 rounded-xl flex items-center justify-center transition-all duration-150 ${active ? "bg-primary text-primary-foreground shadow-md shadow-primary/30" : "text-muted-foreground/60 hover:bg-secondary hover:text-foreground"}`}>
-      {children}
-    </button>
-  );
-}
-
-// ─── NotesBody ───────────────────────────────────────────────────────────────────
-
-function NotesBody({ sheet, onChange }: { sheet: Sheet; onChange: (s: Sheet) => void }) {
-  const text = (sheet.content as string) ?? "";
-  return (
-    <textarea value={text}
-      onChange={(e) => onChange({ ...sheet, content: e.target.value })}
-      placeholder="Start writing …"
-      className="w-full h-full resize-none bg-transparent p-8 text-sm text-foreground placeholder:text-muted-foreground/25 outline-none leading-relaxed"
-    />
-  );
-}
-
-// ─── SlidesBody ───────────────────────────────────────────────────────────────────
-
-interface Slide { id: string; title: string; subtitle: string; }
-
-function SlidesBody({ sheet, onChange }: { sheet: Sheet; onChange: (s: Sheet) => void }) {
-  const slides: Slide[] = Array.isArray(sheet.content) && sheet.content.length > 0
-    ? sheet.content
-    : [{ id: "1", title: "", subtitle: "" }];
-  const [activeIdx, setActiveIdx] = useState(0);
-
-  const patch = (i: number, patchSlide: Partial<Slide>) => {
-    const next = slides.map((s, idx) => (idx === i ? { ...s, ...patchSlide } : s));
-    onChange({ ...sheet, content: next });
-  };
-  const add = () => {
-    const next = [...slides, { id: Date.now().toString(), title: "", subtitle: "" }];
-    onChange({ ...sheet, content: next });
-    setActiveIdx(next.length - 1);
-  };
-  const active = slides[activeIdx] ?? slides[0];
-
-  return (
-    <div className="flex flex-1 overflow-hidden">
-      <div className="w-[72px] border-r border-border/20 flex flex-col items-center gap-3 py-3 overflow-y-auto bg-secondary/5 flex-shrink-0">
-        {slides.map((slide, i) => (
-          <button key={slide.id} onClick={() => setActiveIdx(i)} className="flex flex-col items-center gap-1">
-            <div className={`w-[52px] h-[33px] bg-background rounded-sm border-2 overflow-hidden flex flex-col ${i === activeIdx ? "border-primary/70" : "border-border/30"}`}>
-              {slide.title && (
-                <div className="flex-1 flex items-center justify-center px-0.5">
-                  <span className="text-[4px] text-muted-foreground/70 truncate w-full text-center leading-tight">{slide.title}</span>
-                </div>
-              )}
-            </div>
-            <span className="text-[9px] text-muted-foreground/50">{i + 1}</span>
-          </button>
-        ))}
-        <button onClick={add} className="text-[10px] text-muted-foreground/40 hover:text-muted-foreground mt-1">+ Add</button>
-      </div>
-      <div className="flex-1 flex items-center justify-center overflow-auto p-10">
-        <div className="w-full max-w-3xl aspect-[16/9] bg-background shadow-md shadow-black/20 rounded flex flex-col border border-border/40">
-          <div className="flex-[2] flex items-center justify-center px-14 border-b border-border/20">
-            <input value={active.title} onChange={(e) => patch(activeIdx, { title: e.target.value })} placeholder="Click to add title"
-              className="w-full text-center text-2xl text-foreground bg-transparent outline-none placeholder:text-muted-foreground/25 font-light" />
-          </div>
-          <div className="flex-[1] flex items-center justify-center px-14">
-            <input value={active.subtitle} onChange={(e) => patch(activeIdx, { subtitle: e.target.value })} placeholder="Click to add subtitle"
-              className="w-full text-center text-sm text-muted-foreground bg-transparent outline-none placeholder:text-muted-foreground/25" />
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ─── SpreadsheetBody ────────────────────────────────────────────────────────────
-
-function SpreadsheetBody({ sheet, onChange }: { sheet: Sheet; onChange: (s: Sheet) => void }) {
-  const cells: Record<string, string> = (sheet.content as Record<string, string>) ?? {};
-  const update = (key: string, val: string) => {
-    onChange({ ...sheet, content: { ...cells, [key]: val } });
-  };
-  return (
-    <div className="flex-1 overflow-auto">
-      <table className="border-collapse text-xs select-none">
-        <thead className="sticky top-0 z-10">
-          <tr><th className="w-9 bg-secondary/60 border border-border/30" />
-            {COLS.map((col) => (
-              <th key={col} className="w-28 h-6 bg-secondary/60 border border-border/30 font-normal text-center text-muted-foreground/70">{col}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {ROWS.map((row) => (
-            <tr key={row}>
-              <td className="sticky left-0 bg-secondary/40 border border-border/30 text-center text-muted-foreground/50 w-9 select-none">{row}</td>
-              {COLS.map((col) => {
-                const key = `${col}${row}`;
-                return (
-                  <td key={key} className="border border-border/20 p-0">
-                    <input value={cells[key] ?? ""} onChange={(e) => update(key, e.target.value)}
-                      className="w-28 h-6 px-1.5 bg-transparent outline-none focus:bg-primary/5 focus:ring-1 focus:ring-primary/30 font-mono text-foreground text-xs" />
-                  </td>
-                );
-              })}
-            </tr>
+    <div className="w-full h-full flex flex-col items-center justify-center gap-6 p-8 text-center">
+      {/* A4-proportioned page mock with a resize handle hint */}
+      <div className="relative bg-white/[0.05] border border-white/10 rounded-md shadow-[0_16px_50px_rgba(0,0,0,0.55)]"
+        style={{ width: 178, height: 252 }}>
+        <div className="absolute inset-0 p-5 flex flex-col gap-2 opacity-25">
+          {lines.map((w, i) => (
+            <div key={i} className="h-1.5 rounded-full bg-white/30" style={{ width: `${w}%` }} />
           ))}
-        </tbody>
-      </table>
+        </div>
+        <div className="absolute -bottom-1 -right-1 w-3.5 h-3.5 border-b-2 border-r-2 border-primary/70 rounded-br-sm" />
+      </div>
+      <div className="flex flex-col items-center gap-2 max-w-xs">
+        <span className="text-[9px] font-mono uppercase tracking-[0.28em] text-muted-foreground/30 border border-muted-foreground/15 px-3 py-1 rounded-full">
+          Coming soon
+        </span>
+        <p className="text-[11px] font-mono text-muted-foreground/45 leading-relaxed">
+          A floating <span className="text-muted-foreground/70">A4</span> page you can freely resize — a real sheet to write and lay things out on.
+        </p>
+      </div>
     </div>
   );
 }
 
-// ─── Main ────────────────────────────────────────────────────────────────────
-
-const TYPE_OPTS: { id: SheetType; label: string; Icon: React.ComponentType<{ className?: string }> }[] = [
-  { id: "notes",       label: "Notes",       Icon: FileText },
-  { id: "slides",      label: "Slides",      Icon: Monitor  },
-  { id: "spreadsheet", label: "Spreadsheet", Icon: Table2   },
-  { id: "drawing",     label: "Draw",        Icon: Pencil   },
-];
+// ─── Main ────────────────────────────────────────────────────────────────────────
 
 export function ModuleSheet() {
-  const [sheets, setSheets] = useState<Sheet[]>(() => {
-    const s = load<Sheet[] | null>(SHEET_KEY, null);
-    if (Array.isArray(s) && s.length > 0) return s;
-    const base: Sheet = { id: "default", moduleId: null, name: "Recents", type: "notes", content: "", createdAt: Date.now() };
-    return [base];
+  const [piles, setPiles] = useState<Pile[]>(() => {
+    const p = load<Pile[] | null>(PILE_KEY, null);
+    return Array.isArray(p) && p.length > 0 ? p : [newPile("Pile 1")];
   });
-  const [activeId, setActiveId] = useState<string>(() => load(ACTIVE_SHEET_KEY, "default"));
-  const [addOpen, setAddOpen]   = useState(false);
+  const [activePileId, setActivePileId] = useState<string>(() => "");
+  const [dir, setDir] = useState(1);
+  const [pileMenu, setPileMenu] = useState(false);
 
-  const activeSheet = useMemo(() => sheets.find((s) => s.id === activeId) ?? sheets[0], [sheets, activeId]);
+  const pile  = piles.find(p => p.id === activePileId) ?? piles[0];
+  const sheet = pile.sheets.find(s => s.id === pile.activeSheetId) ?? pile.sheets[0];
 
-  const upsert = (sheet: Sheet) => {
-    const next = sheets.some((s) => s.id === sheet.id)
-      ? sheets.map((s) => (s.id === sheet.id ? sheet : s))
-      : [...sheets, sheet];
-    setSheets(next);
-    saveSheets(next);
+  const persist = (next: Pile[]) => { setPiles(next); localStorage.setItem(PILE_KEY, JSON.stringify(next)); };
+
+  const updateSheet = (patch: Partial<PileSheet>) =>
+    persist(piles.map(p => p.id !== pile.id ? p : { ...p, sheets: p.sheets.map(s => s.id !== sheet.id ? s : { ...s, ...patch }) }));
+
+  const setMode = (m: Mode) => {
+    const oldI = MODES.findIndex(x => x.id === sheet.mode);
+    const newI = MODES.findIndex(x => x.id === m);
+    if (newI === oldI) return;
+    setDir(newI > oldI ? 1 : -1);
+    updateSheet({ mode: m });
   };
 
-  const createSheet = (moduleId: string | null) => {
-    const cat = MODULE_CATALOG.find((m) => m.id === moduleId);
-    const id = Date.now().toString();
-    const type = activeSheet.type;
-    const content = type === "slides" ? [{ id: "1", title: "", subtitle: "" }]
-      : type === "spreadsheet" ? {}
-      : "";
-    const newSheet: Sheet = {
-      id, moduleId,
-      name: moduleId ? (cat?.label ?? moduleId) : "Recents",
-      type, content, createdAt: Date.now(),
-    };
-    const next = [...sheets, newSheet];
-    setSheets(next);
-    saveSheets(next);
-    setActiveId(id);
-    saveActive(id);
-    setAddOpen(false);
+  const selectSheet = (id: string) => persist(piles.map(p => p.id !== pile.id ? p : { ...p, activeSheetId: id }));
+  const addSheet = () => {
+    const s = newSheet(`Sheet ${pile.sheets.length + 1}`, sheet.mode);
+    persist(piles.map(p => p.id !== pile.id ? p : { ...p, sheets: [...p.sheets, s], activeSheetId: s.id }));
   };
+  const selectPile = (id: string) => { setActivePileId(id); setPileMenu(false); };
+  const addPile = () => { const p = newPile(`Pile ${piles.length + 1}`); persist([...piles, p]); setActivePileId(p.id); setPileMenu(false); };
 
   return (
-    <div className="flex flex-col h-[100dvh]">
-      {/* Top bar */}
-      <div className="flex items-center justify-between px-4 py-3 flex-shrink-0 gap-4">
-        {/* Type capsule */}
-        <div className="flex items-center bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-full px-1.5 py-1 shadow-[0_4px_24px_rgba(0,0,0,0.4),0_0_0_1px_rgba(255,255,255,0.03)]">
-          {TYPE_OPTS.map(({ id, label, Icon }) => (
-            <button key={id} onClick={() => { upsert({ ...activeSheet, type: id }); }}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-all duration-150 ${activeSheet.type === id ? "bg-primary text-primary-foreground shadow-sm shadow-primary/30" : "text-muted-foreground/50 hover:text-foreground"}`}>
+    <div className="h-full flex flex-col">
+
+      {/* Mode selector → standalone capsule, top-right outside the card */}
+      <CardSlot slot="top-right">
+        <div className="flex items-center bg-background/85 backdrop-blur-2xl border border-white/[0.07] rounded-full p-1 shadow-[0_4px_24px_rgba(0,0,0,0.4)]">
+          {MODES.map(({ id, label, Icon }) => (
+            <button key={id} onClick={() => setMode(id)}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-all duration-150 ${sheet.mode === id ? "bg-primary text-primary-foreground shadow-sm shadow-primary/30" : "text-muted-foreground/55 hover:text-foreground"}`}>
               <Icon className="w-3.5 h-3.5" />{label}
             </button>
           ))}
         </div>
+      </CardSlot>
 
-        {/* Sheet capsule + floating + */}
-        <div className="relative flex items-center gap-2">
-          <div className="flex items-center bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-full px-1.5 py-1 shadow-[0_4px_24px_rgba(0,0,0,0.4),0_0_0_1px_rgba(255,255,255,0.03)] max-w-[260px] overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {sheets.map((sheet) => (
-              <button key={sheet.id} onClick={() => { setActiveId(sheet.id); saveActive(sheet.id); }}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-all duration-150 whitespace-nowrap flex-shrink-0 ${activeId === sheet.id ? "bg-primary text-primary-foreground shadow-sm shadow-primary/30" : "text-muted-foreground/50 hover:text-foreground"}`}>
-                {sheet.moduleId === null ? <span className="text-[10px] leading-none">📋</span> : null}
-                {sheet.name}
+      {/* Pile selector + sheet tabs + add → standalone capsules, bottom-left outside the card */}
+      <CardSlot slot="bottom-left">
+        {/* pile (workbook) selector */}
+        <div className="relative flex-shrink-0">
+          <button onClick={() => setPileMenu(o => !o)}
+            className="flex items-center gap-1.5 h-9 px-3 rounded-full bg-background/85 backdrop-blur-2xl border border-white/[0.07] shadow-[0_4px_24px_rgba(0,0,0,0.4)] text-xs font-semibold text-foreground/85 hover:text-foreground transition-colors">
+            <Layers className="w-3.5 h-3.5 text-primary/70" />{pile.name}
+          </button>
+          {pileMenu && (
+            <div className="absolute bottom-full left-0 mb-2 w-44 bg-background/95 backdrop-blur-xl border border-white/[0.1] rounded-2xl shadow-2xl shadow-black/50 p-1.5 z-50">
+              <div className="text-[9px] font-mono uppercase tracking-widest text-muted-foreground/50 px-2 py-1">Piles</div>
+              {piles.map(p => (
+                <button key={p.id} onClick={() => selectPile(p.id)}
+                  className={`flex items-center gap-2 w-full px-2 py-1.5 rounded-lg text-xs text-left transition-colors ${p.id === pile.id ? "bg-primary/15 text-foreground" : "text-muted-foreground/70 hover:bg-white/[0.05] hover:text-foreground"}`}>
+                  <Layers className="w-3 h-3 flex-shrink-0" /> {p.name}
+                </button>
+              ))}
+              <div className="border-t border-white/[0.07] my-1" />
+              <button onClick={addPile}
+                className="flex items-center gap-2 w-full px-2 py-1.5 rounded-lg text-xs text-left text-muted-foreground/70 hover:bg-white/[0.05] hover:text-foreground transition-colors">
+                <Plus className="w-3 h-3 flex-shrink-0" /> New pile
               </button>
-            ))}
-          </div>
-          <div className="relative">
-            <button onClick={() => setAddOpen((o) => !o)}
-              className={`w-8 h-8 rounded-full flex items-center justify-center transition-all duration-200 border ${addOpen ? "bg-primary text-primary-foreground border-primary shadow-md shadow-primary/30" : "bg-background/85 text-muted-foreground/50 border-white/[0.06] hover:text-foreground shadow-[0_4px_24px_rgba(0,0,0,0.4)]"}`}>
-              {addOpen ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
-            </button>
-            {addOpen && (
-              <div className="absolute top-0 right-full mr-2 w-44 bg-background/95 backdrop-blur-xl border border-border/60 rounded-2xl shadow-2xl shadow-black/50 p-2 z-50">
-                <div className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground/60 px-2 pt-1 pb-1.5">New sheet for</div>
-                <div className="flex flex-col gap-0.5">
-                  <button onClick={() => createSheet(null)}
-                    className="flex items-center gap-2 w-full px-2 py-1.5 rounded-lg text-xs text-foreground hover:bg-secondary/60 transition-colors text-left">
-                    <span className="text-[10px]">📋</span> Recents
-                  </button>
-                  <div className="border-t border-border/30 my-0.5" />
-                  {MODULE_CATALOG.map((mod) => (
-                    <button key={mod.id} disabled={mod.comingSoon}
-                      onClick={() => !mod.comingSoon && createSheet(mod.id)}
-                      className={`flex items-center gap-2 w-full px-2 py-1.5 rounded-lg text-xs transition-colors text-left ${mod.comingSoon ? "text-muted-foreground/20 cursor-not-allowed" : "text-foreground hover:bg-secondary/60"}`}>
-                      <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${mod.comingSoon ? "bg-muted-foreground/10" : "bg-primary/60"}`} />
-                      {mod.label}
-                      {mod.comingSoon && <span className="ml-auto text-[9px] text-muted-foreground/20 uppercase">Soon</span>}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
+            </div>
+          )}
         </div>
-      </div>
 
-      {/* Body */}
-      <div className="flex-1 overflow-hidden">
-        {activeSheet.type === "notes"       && <NotesBody       sheet={activeSheet} onChange={upsert} />}
-        {activeSheet.type === "slides"      && <SlidesBody      sheet={activeSheet} onChange={upsert} />}
-        {activeSheet.type === "spreadsheet" && <SpreadsheetBody sheet={activeSheet} onChange={upsert} />}
-        {activeSheet.type === "drawing"     && <DrawingBody     sheet={activeSheet} onChange={upsert} />}
+        {/* sheet tabs (sheets within the pile) */}
+        <div className={`flex items-center gap-1 h-9 px-2 rounded-full bg-background/85 backdrop-blur-2xl border border-white/[0.07] shadow-[0_4px_24px_rgba(0,0,0,0.4)] max-w-[min(46vw,420px)] overflow-x-auto ${hideScroll}`}>
+          {pile.sheets.map(s => (
+            <button key={s.id} onClick={() => selectSheet(s.id)}
+              className={`px-3 py-1 rounded-full text-xs whitespace-nowrap flex-shrink-0 transition-colors ${s.id === sheet.id ? "bg-primary/20 text-foreground" : "text-muted-foreground/50 hover:text-foreground hover:bg-white/[0.05]"}`}>
+              {s.name}
+            </button>
+          ))}
+        </div>
+
+        {/* add sheet — its own standalone capsule */}
+        <button onClick={addSheet} title="Add sheet" aria-label="Add sheet"
+          className="w-9 h-9 flex-shrink-0 rounded-full flex items-center justify-center bg-background/85 backdrop-blur-2xl border border-white/[0.07] shadow-[0_4px_24px_rgba(0,0,0,0.4)] text-muted-foreground/60 hover:text-foreground hover:bg-white/[0.06] transition-colors">
+          <Plus className="w-4 h-4" />
+        </button>
+      </CardSlot>
+
+      {/* Workspace — the ONLY thing inside the card; swipes on mode change */}
+      <div className="relative flex-1 overflow-hidden">
+        <AnimatePresence custom={dir} mode="wait" initial={false}>
+          <motion.div key={sheet.mode} custom={dir}
+            initial={{ x: dir > 0 ? 64 : -64, opacity: 0 }}
+            animate={{ x: 0, opacity: 1 }}
+            exit={{ x: dir > 0 ? -64 : 64, opacity: 0 }}
+            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+            className="absolute inset-0">
+            {sheet.mode === "cells"        && <VirtualGrid  cells={sheet.cells} onChange={cells => updateSheet({ cells })} />}
+            {sheet.mode === "sheet"        && <SheetPageSoon />}
+            {sheet.mode === "presentation" && <SlidesBody   slides={sheet.slides} onChange={slides => updateSheet({ slides })} />}
+            {sheet.mode === "draw"         && <DrawingBody  sheetId={sheet.id} value={sheet.drawing} onChange={drawing => updateSheet({ drawing })} />}
+          </motion.div>
+        </AnimatePresence>
       </div>
     </div>
   );

@@ -10,6 +10,7 @@ import {
   Folder, FolderOpen, Trash2,
 } from "lucide-react";
 import { CenterScroll } from "@/components/CenterScroll";
+import { CardSlotsRoot } from "@/components/CardSlots";
 import { RSVPProvider, useRSVP } from "@/contexts/RSVPContext";
 import { HintContext } from "@/contexts/HintContext";
 import { logActivity } from "@/lib/activityLog";
@@ -52,6 +53,8 @@ const MODULES: {
   description: string;
   Icon: React.ComponentType<{ className?: string }>;
   Component: React.ComponentType;
+  fill?: boolean; // module manages its own full-bleed card layout (skip CenterScroll)
+  bare?: boolean; // module renders its OWN stage (no shared ModuleCard frame at all)
 }[] = [
   { id: "spider",        label: "Brain Map",    description: "Visual map of all your practiced skills and how they connect across modules.",                                                Icon: SpiderIcon,   Component: ModuleSpider },
   { id: "maths",         label: "Maths",        description: "Arithmetic practice — addition, subtraction, multiplication and division across configurable difficulty levels.",           Icon: Hash,         Component: MathsPractice },
@@ -66,7 +69,7 @@ const MODULES: {
   { id: "finance",       label: "Finance",      description: "Receipt tracker. Log expenses, view category breakdowns and review your monthly spending at a glance.",                    Icon: Wallet,       Component: ModuleFinance },
   { id: "history",       label: "Activity Log", description: "A chronological log of everything you have done across all modules — your full practice history.",                         Icon: Clock,        Component: ModuleHistory },
   { id: "worldhistory",  label: "History",      description: "World and country history — timelines, events and context spanning from ancient civilisations to the present.",            Icon: Globe,        Component: ModuleWorldHistory },
-  { id: "sheet",         label: "Sheet",        description: "A clean writing surface. Notes, tables and sketches — persistent and always at hand.",                                     Icon: Layers,       Component: ModuleSheet },
+  { id: "sheet",         label: "Sheet",        description: "A clean writing surface. Notes, tables and sketches — persistent and always at hand.",                                     Icon: Layers,       Component: ModuleSheet, fill: true },
   { id: "skills",        label: "Skills",       description: "Retention tracker across all modules. See which skills are sharp and which need revisiting.",                              Icon: BarChart2,    Component: ModuleSkills },
 ];
 
@@ -246,12 +249,15 @@ function SettingsRSVPSection({ rowClass, selectClass }: { rowClass: string; sele
 function SettingsPanel({
   onClose,
   navPosition, setNavPosition,
+  cardExpanded, setCardExpanded,
   activeModuleId,
   navAnimOrigin,
 }: {
   onClose:             () => void;
   navPosition:         NavPosition;
   setNavPosition:      (p: NavPosition) => void;
+  cardExpanded:        boolean;
+  setCardExpanded:     (v: boolean) => void;
   activeModuleId:      ModuleId;
   navAnimOrigin:       NavPosition;
 }) {
@@ -332,6 +338,25 @@ function SettingsPanel({
       </div>
 
       <div className="flex flex-col gap-1 select-auto" onPointerDown={e => e.stopPropagation()}>
+        {/* Sheet-specific — widen the floating card */}
+        {activeModuleId === "sheet" && (
+          <>
+            <div className="flex items-center justify-between py-2.5 px-3 rounded-lg opacity-70 hover:opacity-100 transition-opacity">
+              <div className="flex flex-col">
+                <span className="text-xs font-semibold font-mono text-muted-foreground">Wide card</span>
+                <span className="text-[10px] text-muted-foreground/50">Extend the card horizontally</span>
+              </div>
+              <button
+                onClick={() => setCardExpanded(!cardExpanded)}
+                role="switch" aria-checked={cardExpanded} aria-label="Wide card"
+                className={`relative w-10 h-5 rounded-full flex-shrink-0 transition-colors duration-200 ${cardExpanded ? "bg-primary" : "bg-secondary"}`}
+              >
+                <span className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow-sm transition-transform duration-200 ${cardExpanded ? "translate-x-5" : ""}`} />
+              </button>
+            </div>
+            <div className="border-t border-border/40 my-1" />
+          </>
+        )}
         {/* Maths-specific */}
         {activeModuleId === "maths" && (
           <div className="flex flex-col gap-2 py-2.5 px-3 rounded-lg opacity-60 hover:opacity-90 transition-opacity">
@@ -719,6 +744,7 @@ function NavCapsule({
   hiddenIds, onToggleHidden,
   onOpenSettings, settingsOpen, onCloseSettings,
   navPosition, setNavPosition,
+  cardExpanded, setCardExpanded,
   folders, onDropBin, onDropFolder, onRenameFolder, onRemoveFromFolder,
 }: {
   activeId:           ModuleId;
@@ -732,6 +758,8 @@ function NavCapsule({
   onCloseSettings:    () => void;
   navPosition:        NavPosition;
   setNavPosition:     (p: NavPosition) => void;
+  cardExpanded:       boolean;
+  setCardExpanded:    (v: boolean) => void;
   folders:            FolderDef[];
   onDropBin:          (id: ModuleId) => void;
   onDropFolder:       (id: ModuleId) => void;
@@ -746,9 +774,8 @@ function NavCapsule({
   const [overTarget,     setOverTarget]     = useState<"bin" | "folder" | null>(null);
   const [openFolderId,   setOpenFolderId]   = useState<string | null>(null);
   const [folderAnchor,   setFolderAnchor]   = useState<DOMRect | null>(null);
-  const [dragPos,        setDragPos]        = useState<{ x: number; y: number } | null>(null);
-
   const capsuleRef    = useRef<HTMLDivElement>(null);
+  const reorderRef    = useRef<HTMLDivElement>(null);
   const binRef        = useRef<HTMLDivElement>(null);
   const folderDropRef = useRef<HTMLDivElement>(null);
   const isDraggingRef = useRef(false);
@@ -772,13 +799,16 @@ function NavCapsule({
     }).filter(Boolean) as NavItem[];
   }, [orderedIds, hiddenIds, folders]);
 
-  // Track pointer during active drag — update overTarget glow + drop-target follow position
+  // Track pointer during active drag — highlight the bin/folder the pointer is over.
   useEffect(() => {
-    if (!isDragging) { setOverTarget(null); setDragPos(null); return; }
+    if (!isDragging) { setOverTarget(null); return; }
     const onMove = (e: PointerEvent) => {
       const { clientX: x, clientY: y } = e;
-      setDragPos({ x, y });
-      const inR = (r: DOMRect) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+      // Generous hit padding so that once the pointer leaves the nav bar it can
+      // comfortably land on the bin or folder without pixel-perfect aiming.
+      const PAD = 26;
+      const inR = (r: DOMRect) =>
+        x >= r.left - PAD && x <= r.right + PAD && y >= r.top - PAD && y <= r.bottom + PAD;
       const bR = binRef.current?.getBoundingClientRect();
       const fR = folderDropRef.current?.getBoundingClientRect();
       if (bR && inR(bR)) setOverTarget("bin");
@@ -887,18 +917,9 @@ function NavCapsule({
     bottom: { y: 10 }, top: { y: -10 }, left: { x: -10 }, right: { x: 10 },
   };
 
-  // Drop targets track the dragged module: follow pointer along the bar's main axis.
-  const followTargetStyle = (): React.CSSProperties => {
-    const base = dragTargetStyle[navPosition];
-    const r = capsuleRef.current?.getBoundingClientRect();
-    if (!dragPos || !r) return base;
-    return isVertical
-      ? { ...base, top: dragPos.y - r.top, transition: "top 0.05s linear" }
-      : { ...base, left: dragPos.x - r.left, transition: "left 0.05s linear" };
-  };
-
-  const inRect = (x: number, y: number, r: DOMRect) =>
-    x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+  // Matches the live-hover padding so the drop on release is just as forgiving.
+  const inRect = (x: number, y: number, r: DOMRect, pad = 26) =>
+    x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad;
 
   return (
     <div className={`fixed z-50 ${posClass[navPosition]}`}>
@@ -910,11 +931,13 @@ function NavCapsule({
         transition={{ type: "spring", stiffness: 380, damping: 28 }}
         className={capsuleClass}
       >
-        {/* Drag-reveal targets — absolutely positioned above/beside nav */}
+        {/* Drag-reveal targets — STATIONARY above/beside the nav (they no longer
+            follow the dragged module, so you can aim at them, click them, or move
+            the pointer past them without selecting). */}
         <AnimatePresence>
           {isDragging && (
             <motion.div
-              style={followTargetStyle()}
+              style={dragTargetStyle[navPosition]}
               initial={{ opacity: 0, scale: 0.86, ...dragInitDir[navPosition] }}
               animate={{ opacity: 1, scale: 1,    x: 0, y: 0 }}
               exit={{    opacity: 0, scale: 0.86, ...dragInitDir[navPosition] }}
@@ -974,6 +997,8 @@ function NavCapsule({
                 onClose={onCloseSettings}
                 navPosition={navPosition}
                 setNavPosition={setNavPosition}
+                cardExpanded={cardExpanded}
+                setCardExpanded={setCardExpanded}
                 activeModuleId={activeId}
                 navAnimOrigin={navPosition}
               />
@@ -983,6 +1008,7 @@ function NavCapsule({
 
         {/* Scrollable module + folder icons — hold 200ms, then drag to reorder */}
         <Reorder.Group
+          ref={reorderRef}
           axis={isVertical ? "y" : "x"}
           values={orderedIds}
           onReorder={(newOrder) => onReorder(newOrder as string[])}
@@ -1022,10 +1048,11 @@ function NavCapsule({
                   as="div"
                   drag={dragAxis}
                   dragMomentum={false}
-                  dragElastic={0.04}
+                  dragConstraints={reorderRef}
+                  dragElastic={0.05}
                   style={{ flexShrink: 0, position: "relative", touchAction: "none", zIndex: isItemDragging ? 999 : 1 }}
                   whileDrag={{ scale: 1.4, zIndex: 999 }}
-                  transition={{ type: "spring", stiffness: 750, damping: 44, mass: 0.5 }}
+                  transition={{ type: "spring", stiffness: 280, damping: 32, mass: 0.9 }}
                   onDragStart={() => { isDraggingRef.current = true; setIsDragging(true); setDraggingId(item.id); }}
                   onDragEnd={() => {
                     setIsDragging(false);
@@ -1051,7 +1078,7 @@ function NavCapsule({
                         ? "bg-white/15 text-blue-200 ring-1 ring-white/25 backdrop-blur-2xl shadow-[0_18px_50px_rgba(0,0,0,0.6)] cursor-grabbing"
                         : openFolderId === item.id
                           ? "bg-blue-500/15 text-blue-300 cursor-grab"
-                          : "text-blue-400/55 hover:bg-blue-500/[0.1] hover:text-blue-300 cursor-grab"
+                          : "text-blue-400 opacity-[0.6] hover:opacity-100 hover:bg-blue-500/[0.1] hover:text-blue-300 cursor-grab"
                     }`}
                   >
                     <FolderOpen className="w-4 h-4" />
@@ -1073,10 +1100,11 @@ function NavCapsule({
                 as="div"
                 drag={dragAxis}
                 dragMomentum={false}
-                dragElastic={0.04}
+                dragConstraints={reorderRef}
+                dragElastic={0.05}
                 style={{ flexShrink: 0, position: "relative", touchAction: "none", zIndex: isItemDragging ? 999 : 1 }}
                 whileDrag={{ scale: 1.4, zIndex: 999 }}
-                transition={{ type: "spring", stiffness: 750, damping: 44, mass: 0.5 }}
+                transition={{ type: "spring", stiffness: 280, damping: 32, mass: 0.9 }}
                 onDragStart={() => { isDraggingRef.current = true; setIsDragging(true); setDraggingId(id); }}
                 onDragEnd={(_ev, info) => {
                   setIsDragging(false);
@@ -1104,7 +1132,7 @@ function NavCapsule({
                       ? "bg-primary text-primary-foreground shadow-md shadow-primary/40"
                       : isItemDragging
                         ? "bg-white/15 text-foreground ring-1 ring-white/25 backdrop-blur-2xl shadow-[0_18px_50px_rgba(0,0,0,0.6)] cursor-grabbing"
-                        : "text-muted-foreground/50 hover:bg-white/[0.07] hover:text-foreground cursor-grab"
+                        : "text-muted-foreground opacity-50 hover:opacity-100 hover:bg-white/[0.07] hover:text-foreground cursor-grab"
                   }`}
                 >
                   <JiggleIcon Icon={Icon} />
@@ -1122,7 +1150,7 @@ function NavCapsule({
           <button
             onClick={() => { const willOpen = !managerOpen; setManagerOpen(willOpen); if (willOpen) { onCloseSettings(); setOpenFolderId(null); } }}
             aria-label="Manage modules"
-            className={`${utilBtn} ${managerOpen ? "bg-white/[0.1] text-foreground" : "text-muted-foreground/50 hover:bg-white/[0.07] hover:text-foreground"}`}
+            className={`${utilBtn} ${managerOpen ? "bg-white/[0.1] text-foreground" : "text-muted-foreground opacity-50 hover:opacity-100 hover:bg-white/[0.07] hover:text-foreground"}`}
           >
             <JiggleIcon Icon={LayoutGrid} />
           </button>
@@ -1133,7 +1161,7 @@ function NavCapsule({
           <button
             onClick={() => { onOpenSettings(); setManagerOpen(false); setOpenFolderId(null); }}
             aria-label="Settings"
-            className={`${utilBtn} ${settingsOpen ? "bg-white/[0.1] text-foreground" : "text-muted-foreground/50 hover:bg-white/[0.07] hover:text-foreground"}`}
+            className={`${utilBtn} ${settingsOpen ? "bg-white/[0.1] text-foreground" : "text-muted-foreground opacity-50 hover:opacity-100 hover:bg-white/[0.07] hover:text-foreground"}`}
           >
             <JiggleIcon Icon={Settings} />
           </button>
@@ -1181,6 +1209,11 @@ const queryClient = new QueryClient();
 function AppInner() {
   const [activeId,       setActiveId]       = useState<ModuleId>("maths");
   const [navPosition,    setNavPosition]    = useState<NavPosition>(() => loadLS("petra-nav-position", "bottom"));
+  const [cardExpanded,   setCardExpanded]   = useState<boolean>(() => loadLS("petra-card-expanded", false));
+  useEffect(() => {
+    localStorage.setItem("petra-card-expanded", JSON.stringify(cardExpanded));
+    window.dispatchEvent(new CustomEvent("petra-card-expanded", { detail: cardExpanded }));
+  }, [cardExpanded]);
   const [orderedIds,     setOrderedIds]     = useState<string[]>(() => {
     const saved = loadLS<string[] | null>("petra-ordered-ids", null);
     if (Array.isArray(saved) && saved.length > 0) return saved;
@@ -1449,12 +1482,14 @@ function AppInner() {
     <HintContext.Provider value={hintState === "open"}>
     <div ref={mainRef} className="h-[100dvh] bg-background overflow-hidden relative">
       <main className="absolute inset-0 overflow-hidden" style={mainStyle}>
-        <div className="h-full flex flex-col">
-          <div className="flex-1 min-h-0">
-            <CenterScroll>
-              <active.Component />
-            </CenterScroll>
-          </div>
+        <div className="h-full flex items-center justify-center px-3 sm:px-6 py-14">
+          {active.bare
+            ? <div className="w-full h-full"><active.Component /></div>
+            : <CardSlotsRoot fill={active.fill} expanded={cardExpanded}>
+                {active.fill
+                  ? <active.Component />
+                  : <CenterScroll><active.Component /></CenterScroll>}
+              </CardSlotsRoot>}
         </div>
       </main>
 
@@ -1477,6 +1512,8 @@ function AppInner() {
         onCloseSettings={() => setSettingsOpen(false)}
         navPosition={navPosition}
         setNavPosition={handleSetNavPosition}
+        cardExpanded={cardExpanded}
+        setCardExpanded={setCardExpanded}
         folders={folders}
         onDropBin={handleDropBin}
         onDropFolder={handleDropFolder}

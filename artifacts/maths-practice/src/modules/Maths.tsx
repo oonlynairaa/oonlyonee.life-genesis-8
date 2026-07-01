@@ -7,6 +7,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Flame, Delete, CornerDownLeft, MoreVertical } from "lucide-react";
 import { RSVP } from "@/components/RSVP";
+import { CardSlot } from "@/components/CardSlots";
 import { requestOpenSettings } from "@/lib/settingsEvents";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -193,18 +194,19 @@ export function MathsPractice() {
   }, [handleKey]);
 
   // ── Render helpers ───────────────────────────────────────────────────────
+  // Pill selectors — same shape/size language as the other category selectors.
   const opBtnClass = (active: boolean) =>
-    `w-10 h-9 rounded-xl text-base font-bold font-mono transition-all duration-150 select-none ${
+    `px-3.5 py-1.5 rounded-full text-sm font-bold font-mono transition-all duration-150 select-none ${
       active
-        ? "bg-primary text-primary-foreground shadow-md shadow-primary/25"
-        : "text-muted-foreground hover:text-foreground hover:bg-white/5"
+        ? "bg-primary text-primary-foreground shadow-sm shadow-primary/30"
+        : "text-muted-foreground/55 hover:text-foreground"
     }`;
 
   const diffBtnClass = (active: boolean) =>
-    `px-3 h-9 rounded-xl text-[11px] font-semibold tracking-wide capitalize transition-all duration-150 select-none ${
+    `px-3 py-1.5 rounded-full text-[11px] font-semibold tracking-wide capitalize transition-all duration-150 select-none ${
       active
-        ? "bg-primary text-primary-foreground shadow-md shadow-primary/25"
-        : "text-muted-foreground hover:text-foreground hover:bg-white/5"
+        ? "bg-primary text-primary-foreground shadow-sm shadow-primary/30"
+        : "text-muted-foreground/55 hover:text-foreground"
     }`;
 
   if (!question) {
@@ -218,25 +220,26 @@ export function MathsPractice() {
   const displayColor = input.length > 0 ? "text-foreground" : "text-muted-foreground/30";
 
   return (
-    <div className="w-full bg-background flex flex-col items-center justify-center py-6 px-4 selection:bg-primary/30">
+    <div className="w-full flex flex-col items-center justify-center py-6 px-4 selection:bg-primary/30">
 
       {/* Hidden keyboard input */}
       <input autoFocus value="" onChange={() => {}} onKeyDown={handleInputKeyDown} aria-hidden className="sr-only" readOnly={false} />
 
-      {/* ── Inline floating capsules row ── */}
-      <div className="flex justify-center items-center gap-2 mb-6">
-
-        {/* Score/streak capsule */}
-        <div className="h-[52px] bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-full px-3 shadow-[0_4px_24px_rgba(0,0,0,0.4),0_0_0_1px_rgba(255,255,255,0.03)] flex items-center gap-2">
-          <span className="text-[10px] font-mono text-muted-foreground/40">{score}</span>
-          <span className={`text-[10px] font-mono ${streak >= 3 ? "text-amber-500" : "text-muted-foreground/40"}`}>
+      {/* Score/streak → floats to the LEFT of the card */}
+      <CardSlot slot="left">
+        <div className="h-9 bg-background/85 backdrop-blur-2xl border border-white/[0.07] rounded-full px-3 shadow-[0_4px_24px_rgba(0,0,0,0.4)] flex items-center gap-2">
+          <span className="text-[10px] font-mono text-muted-foreground/45">{score}</span>
+          <span className={`text-[10px] font-mono ${streak >= 3 ? "text-amber-500" : "text-muted-foreground/45"}`}>
             {streak >= 3 && <Flame className="w-2.5 h-2.5 inline fill-amber-500 mr-0.5" />}
             {streak}
           </span>
         </div>
+      </CardSlot>
 
+      {/* Operations + difficulty (modes) + settings → float TOP-RIGHT outside the card */}
+      <CardSlot slot="top-right">
         {/* Operations capsule */}
-        <div className="relative h-[52px] inline-flex items-center bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-full px-2 shadow-[0_4px_24px_rgba(0,0,0,0.4),0_0_0_1px_rgba(255,255,255,0.03)]">
+        <div className="relative inline-flex items-center bg-background/85 backdrop-blur-2xl border border-white/[0.07] rounded-full p-1 shadow-[0_4px_24px_rgba(0,0,0,0.4)]">
           {/* Operations */}
           <div className="flex gap-0.5">
             {OPERATIONS.map(op => (
@@ -322,15 +325,15 @@ export function MathsPractice() {
           )}
         </div>
 
-        {/* ⋮ Settings capsule */}
+        {/* settings shortcut */}
         <button
           onClick={requestOpenSettings}
-          className="h-[52px] w-[52px] bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-full shadow-[0_4px_24px_rgba(0,0,0,0.4),0_0_0_1px_rgba(255,255,255,0.03)] text-muted-foreground/50 hover:text-foreground transition-colors duration-200 flex items-center justify-center"
           aria-label="Open settings"
+          className="w-9 h-9 flex-shrink-0 rounded-full flex items-center justify-center bg-background/85 backdrop-blur-2xl border border-white/[0.07] shadow-[0_4px_24px_rgba(0,0,0,0.4)] text-muted-foreground/50 hover:text-foreground transition-colors"
         >
           <MoreVertical className="w-4 h-4" />
         </button>
-      </div>
+      </CardSlot>
 
       {/* ── Question display ── */}
       <AnimatePresence mode="wait">

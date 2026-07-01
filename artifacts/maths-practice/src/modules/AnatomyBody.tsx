@@ -1,355 +1,308 @@
-// ─── Anatomy Body Viewer — Low-Poly Wireframe ────────────────────────────────
-// White triangulated mesh on pure black, front-view standing figure.
-// Every surface is tessellated into triangles — like a 3D low-poly render.
+// ─── Anatomy Body Viewer — Tessellated 3D-style Wireframe ────────────────────
+// Front-view human muscular anatomy as a dense, hollow, monochrome wireframe.
+// Body parts are GENERALIZED CYLINDERS (a stack of elliptical cross-sections);
+// the engine lofts each into a dense 3D ring-mesh, projects it orthographically
+// to the front, and colours every edge by DEPTH (front-facing edges bright, the
+// back-side edges faint) — producing a transparent, see-through 3D form built
+// purely from straight lines. Muscle groups are separately targetable.
+//
+// NOTE: BODY (tubes/patches/seams) is the geometry spec — refined from the
+// anatomy-design workflow. The engine below is geometry-agnostic.
+// ─────────────────────────────────────────────────────────────────────────────
 
-import { useState, useRef, useCallback, useEffect } from "react";
-import { ZoomIn, ZoomOut, RotateCcw } from "lucide-react";
+import { useState, useRef, useCallback, useEffect, useMemo } from "react";
+import { ZoomIn, ZoomOut, RotateCcw, Crosshair, Info, MoreHorizontal, ChevronLeft } from "lucide-react";
+import { MUSCLES, MUSCLE_ICONS, type MuscleId } from "@/modules/anatomyData";
+import { BODY, type Section, type Tube, type Patch } from "@/modules/anatomyData";
 
-// ── All triangles as "x1,y1 x2,y2 x3,y3" — viewBox: 0 0 280 650 ─────────────
-// Figure: head y=20..72, feet bottom y=625. Center x=140.
-const TRIS: string[] = [
-  // ── HEAD ──────────────────────────────────────────────────────────────────
-  // crown → forehead
-  "140,20 118,26 130,31",
-  "140,20 162,26 150,31",
-  "118,26 130,31 150,31",
-  // temple / side
-  "118,26 110,40 130,31",
-  "162,26 170,40 150,31",
-  "130,31 150,31 140,20",
-  // mid face
-  "110,40 130,31 140,43",
-  "170,40 150,31 140,43",
-  "130,31 150,31 140,43",
-  // cheek
-  "110,40 114,55 135,57",
-  "170,40 166,55 145,57",
-  "110,40 135,57 140,43",
-  "170,40 145,57 140,43",
-  "135,57 145,57 140,43",
-  // lower face / jaw
-  "114,55 122,66 135,57",
-  "166,55 158,66 145,57",
-  "122,66 140,71 135,57",
-  "158,66 140,71 145,57",
-  "135,57 140,71 145,57",
+const W = 400, H = 900, CX = 200, CY = 460;
 
-  // ── NECK ──────────────────────────────────────────────────────────────────
-  "122,66 124,73 140,71",
-  "158,66 156,73 140,71",
-  "124,73 156,73 140,71",
-  "124,73 124,90 140,88",
-  "156,73 156,90 140,88",
-  "124,73 156,73 140,88",
-  "106,100 124,90 140,88",
-  "174,100 156,90 140,88",
-  "106,100 174,100 140,100",
+// ── geometry ──────────────────────────────────────────────────────────────────
+type V3 = [number, number, number];
 
-  // ── CLAVICLES / UPPER CHEST ───────────────────────────────────────────────
-  "106,100 82,110 124,90",
-  "174,100 198,110 156,90",
-  "82,110 80,132 106,100",
-  "198,110 200,132 174,100",
-  "80,132 90,148 82,110",
-  "200,132 190,148 198,110",
-  "106,100 118,145 140,100",
-  "174,100 162,145 140,100",
-  "118,145 162,145 140,100",
-  "82,110 92,148 118,145",
-  "198,110 188,148 162,145",
-  "118,145 162,145 140,150",
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+function lerpSec(a: Section, b: Section, t: number): Section {
+  return {
+    x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t), z: lerp(a.z, b.z, t),
+    rx: lerp(a.rx, b.rx, t), rz: lerp(a.rz, b.rz, t),
+    fb: lerp(a.fb ?? 1, b.fb ?? 1, t),
+  };
+}
+const mirrorTube = (t: Tube): Tube => ({
+  ...t, mirror: false,
+  sections: t.sections.map(s => ({ ...s, x: W - s.x })),
+});
 
-  // ── TORSO LEFT OUTER STRIP ────────────────────────────────────────────────
-  // outer=[92,148 88,188 82,228 80,268 90,308]  inner=[118,145 116,182 114,218 116,258 118,308]
-  "92,148 88,188 118,145",
-  "88,188 116,182 118,145",
-  "88,188 82,228 116,182",
-  "82,228 114,218 116,182",
-  "82,228 80,268 114,218",
-  "80,268 116,258 114,218",
-  "80,268 90,308 116,258",
-  "90,308 118,308 116,258",
+// Loft a tube into rings of projected points. d = "frontness" in -1..1 (the side
+// of the cross-section a point sits on): +1 nearest the viewer, -1 furthest back.
+interface RPt { sx: number; sy: number; d: number; }
+function loft(t: Tube): RPt[][] {
+  const secs = t.sections;
+  if (secs.length < 2) return [];
+  const dense: Section[] = [];
+  const sub = Math.max(0, t.subdiv ?? 0);
+  for (let i = 0; i < secs.length - 1; i++) {
+    const steps = sub + 1;
+    for (let s = 0; s < steps; s++) dense.push(lerpSec(secs[i], secs[i + 1], s / steps));
+  }
+  dense.push(secs[secs.length - 1]);
+  const N = Math.max(6, t.radial ?? 14);
+  return dense.map((sec, idx) => {
+    const prev = dense[Math.max(0, idx - 1)], next = dense[Math.min(dense.length - 1, idx + 1)];
+    let ax = next.x - prev.x, ay = next.y - prev.y;
+    const al = Math.hypot(ax, ay) || 1; ax /= al; ay /= al;
+    const px = -ay, py = ax;            // perpendicular to axis, in the screen plane
+    const ring: RPt[] = [];
+    for (let j = 0; j < N; j++) {
+      const th = (j / N) * Math.PI * 2;
+      const c = Math.cos(th), si = Math.sin(th);
+      // orthographic front projection: only the width (rx along the perpendicular)
+      // affects screen position; depth becomes the front/back line hierarchy.
+      ring.push({ sx: sec.x + sec.rx * c * px, sy: sec.y + sec.rx * c * py, d: si });
+    }
+    return ring;
+  });
+}
 
-  // ── TORSO RIGHT OUTER STRIP (mirror x→280-x) ──────────────────────────────
-  "188,148 192,188 162,145",
-  "192,188 164,182 162,145",
-  "192,188 198,228 164,182",
-  "198,228 166,218 164,182",
-  "198,228 200,268 166,218",
-  "200,268 164,258 166,218",
-  "200,268 190,308 164,258",
-  "190,308 162,308 164,258",
+type Edge = [RPt, RPt];
+function tubeEdges(rings: RPt[][]): Edge[] {
+  const out: Edge[] = [];
+  const N = rings[0]?.length ?? 0;
+  for (let i = 0; i < rings.length; i++) {
+    const r = rings[i];
+    for (let j = 0; j < N; j++) out.push([r[j], r[(j + 1) % N]]);            // circumferential
+    if (i < rings.length - 1) {
+      const nx = rings[i + 1];
+      for (let j = 0; j < N; j++) {
+        out.push([r[j], nx[j]]);                                            // longitudinal
+        out.push([r[j], nx[(j + 1) % N]]);                                  // diagonal → triangles
+      }
+    }
+  }
+  return out;
+}
 
-  // ── TORSO CENTRE STRIP (left-inner ↔ right-inner, midpoint at x=140) ──────
-  "118,145 162,145 140,150",
-  "118,145 116,182 140,163",
-  "162,145 164,182 140,163",
-  "116,182 164,182 140,163",
-  "116,182 114,218 140,198",
-  "164,182 166,218 140,198",
-  "114,218 166,218 140,198",
-  "114,218 116,258 140,236",
-  "166,218 164,258 140,236",
-  "116,258 164,258 140,236",
-  "116,258 118,308 140,274",
-  "164,258 162,308 140,274",
-  "118,308 162,308 140,274",
+// frontness d∈[-1,1] → tier (0 = furthest back … TIERS-1 = nearest front)
+const TIERS = 5;
+const tierOf = (d: number) => Math.max(0, Math.min(TIERS - 1, Math.round(((d + 1) / 2) * (TIERS - 1))));
+const TIER_OP = [0.11, 0.2, 0.4, 0.72, 1.0];      // back → front opacity (depth hierarchy)
+const TIER_SW = [0.32, 0.36, 0.44, 0.52, 0.62];   // stroke width per tier
 
-  // ── LEFT UPPER ARM ────────────────────────────────────────────────────────
-  // outer=[80,132 72,158 64,194 60,224]  inner=[90,148 84,168 78,202 74,228]
-  "80,132 72,158 90,148",
-  "72,158 84,168 90,148",
-  "72,158 64,194 84,168",
-  "64,194 78,202 84,168",
-  "64,194 60,224 78,202",
-  "60,224 74,228 78,202",
+// Build, per muscle, a path string per depth tier (so muscles can be highlighted)
+interface MeshGroup { muscle: MuscleId; tiers: string[]; }
+function buildMesh(): MeshGroup[] {
+  const byMuscle = new Map<MuscleId, string[]>();
+  const add = (m: MuscleId, tier: number, e: Edge) => {
+    if (!byMuscle.has(m)) byMuscle.set(m, Array(TIERS).fill(""));
+    const arr = byMuscle.get(m)!;
+    arr[tier] += `M${e[0].sx.toFixed(1)} ${e[0].sy.toFixed(1)}L${e[1].sx.toFixed(1)} ${e[1].sy.toFixed(1)}`;
+  };
+  const tubes: Tube[] = [];
+  BODY.tubes.forEach(t => { tubes.push(t); if (t.mirror) tubes.push(mirrorTube(t)); });
+  tubes.forEach(t => {
+    const m = (t.muscleIds[0] ?? "abs") as MuscleId;
+    tubeEdges(loft(t)).forEach(e => add(m, tierOf((e[0].d + e[1].d) / 2), e));
+  });
+  return [...byMuscle.entries()].map(([muscle, tiers]) => ({ muscle, tiers }));
+}
 
-  // ── LEFT FOREARM ──────────────────────────────────────────────────────────
-  // outer=[60,224 56,258 52,292 50,322]  inner=[74,228 72,262 68,294 66,324]
-  "60,224 56,258 74,228",
-  "56,258 72,262 74,228",
-  "56,258 52,292 72,262",
-  "52,292 68,294 72,262",
-  "52,292 50,322 68,294",
-  "50,322 66,324 68,294",
+// Front muscle patches (bright overlays) → outline + light tessellation
+function patchPaths(): { id: string; muscle: MuscleId; outline: string; web: string }[] {
+  const out: { id: string; muscle: MuscleId; outline: string; web: string }[] = [];
+  const build = (p: Patch, pts: [number, number][]) => {
+    const outline = "M" + pts.map(q => `${q[0]} ${q[1]}`).join("L") + "Z";
+    // centroid web
+    let cx = 0, cy = 0; pts.forEach(q => { cx += q[0]; cy += q[1]; }); cx /= pts.length; cy /= pts.length;
+    let web = "";
+    pts.forEach((q, i) => {
+      web += `M${cx.toFixed(1)} ${cy.toFixed(1)}L${q[0]} ${q[1]}`;
+      const n = pts[(i + 1) % pts.length];
+      web += `M${q[0]} ${q[1]}L${((q[0] + n[0]) / 2).toFixed(1)} ${((q[1] + n[1]) / 2).toFixed(1)}`;
+    });
+    out.push({ id: p.id + (p.mirror ? "" : ""), muscle: p.muscle as MuscleId, outline, web });
+  };
+  BODY.patches.forEach(p => {
+    const pts = p.outline.map(q => [q[0], q[1]] as [number, number]);
+    build(p, pts);
+    if (p.mirror) build({ ...p, id: p.id + "-m" }, pts.map(q => [W - q[0], q[1]] as [number, number]));
+  });
+  return out;
+}
 
-  // ── LEFT HAND ─────────────────────────────────────────────────────────────
-  "50,322 44,346 66,324",
-  "44,346 62,348 66,324",
-  "44,346 40,364 62,348",
-  "40,364 56,366 62,348",
-  "40,364 38,378 56,366",
-  "38,378 50,380 56,366",
-  "50,380 56,366 62,348",
-  "62,348 66,324 66,344",
-
-  // ── RIGHT UPPER ARM (mirror: 280-x) ───────────────────────────────────────
-  "200,132 208,158 190,148",
-  "208,158 196,168 190,148",
-  "208,158 216,194 196,168",
-  "216,194 202,202 196,168",
-  "216,194 220,224 202,202",
-  "220,224 206,228 202,202",
-
-  // ── RIGHT FOREARM ─────────────────────────────────────────────────────────
-  "220,224 224,258 206,228",
-  "224,258 208,262 206,228",
-  "224,258 228,292 208,262",
-  "228,292 212,294 208,262",
-  "228,292 230,322 212,294",
-  "230,322 214,324 212,294",
-
-  // ── RIGHT HAND ────────────────────────────────────────────────────────────
-  "230,322 236,346 214,324",
-  "236,346 218,348 214,324",
-  "236,346 240,364 218,348",
-  "240,364 224,366 218,348",
-  "240,364 242,378 224,366",
-  "242,378 230,380 224,366",
-  "230,380 224,366 218,348",
-  "218,348 214,324 214,344",
-
-  // ── HIPS ──────────────────────────────────────────────────────────────────
-  "90,308 88,334 118,308",
-  "88,334 114,334 118,308",
-  "114,334 118,308 140,312",
-  "190,308 192,334 162,308",
-  "192,334 166,334 162,308",
-  "166,334 162,308 140,312",
-  "114,334 166,334 140,312",
-  "114,334 140,340 166,334",
-
-  // ── LEFT THIGH ────────────────────────────────────────────────────────────
-  // outer=[88,334 85,390 83,445 84,468]  inner=[112,334 112,390 110,445 110,468]
-  "88,334 85,390 112,334",
-  "85,390 112,390 112,334",
-  "85,390 83,445 112,390",
-  "83,445 110,445 112,390",
-  "83,445 84,468 110,445",
-  "84,468 110,468 110,445",
-  // front face
-  "112,334 100,352 112,390",
-  "100,352 100,402 112,390",
-  "100,402 110,445 112,390",
-  "100,402 100,452 110,445",
-  "100,452 110,468 110,445",
-
-  // ── RIGHT THIGH ───────────────────────────────────────────────────────────
-  "192,334 195,390 168,334",
-  "195,390 168,390 168,334",
-  "195,390 197,445 168,390",
-  "197,445 170,445 168,390",
-  "197,445 196,468 170,445",
-  "196,468 170,468 170,445",
-  // front face
-  "168,334 180,352 168,390",
-  "180,352 180,402 168,390",
-  "180,402 170,445 168,390",
-  "180,402 180,452 170,445",
-  "180,452 170,468 170,445",
-
-  // ── KNEE CAPS ─────────────────────────────────────────────────────────────
-  "84,468 92,476 110,468",
-  "84,468 88,460 92,476",
-  "196,468 188,476 170,468",
-  "196,468 192,460 188,476",
-
-  // ── LEFT LOWER LEG ────────────────────────────────────────────────────────
-  // outer=[84,468 82,516 80,554 84,582]  inner=[110,468 112,516 112,554 116,582]
-  "84,468 82,516 110,468",
-  "82,516 112,516 110,468",
-  "82,516 80,554 112,516",
-  "80,554 112,554 112,516",
-  "80,554 84,582 112,554",
-  "84,582 116,582 112,554",
-  // front face (calf/shin)
-  "110,468 100,486 112,516",
-  "100,486 100,536 112,516",
-  "100,536 112,554 112,516",
-  "100,536 100,564 112,554",
-  "100,564 116,582 112,554",
-
-  // ── RIGHT LOWER LEG ───────────────────────────────────────────────────────
-  "196,468 198,516 170,468",
-  "198,516 168,516 170,468",
-  "198,516 200,554 168,516",
-  "200,554 168,554 168,516",
-  "200,554 196,582 168,554",
-  "196,582 164,582 168,554",
-  // front face
-  "170,468 180,486 168,516",
-  "180,486 180,536 168,516",
-  "180,536 168,554 168,516",
-  "180,536 180,564 168,554",
-  "180,564 164,582 168,554",
-
-  // ── LEFT FOOT ─────────────────────────────────────────────────────────────
-  "84,582 74,598 116,582",
-  "74,598 108,598 116,582",
-  "74,598 68,614 108,598",
-  "68,614 104,614 108,598",
-  "68,614 64,625 104,614",
-  "64,625 100,625 104,614",
-
-  // ── RIGHT FOOT ────────────────────────────────────────────────────────────
-  "196,582 206,598 164,582",
-  "206,598 172,598 164,582",
-  "206,598 212,614 172,598",
-  "212,614 176,614 172,598",
-  "212,614 216,625 176,614",
-  "216,625 180,625 176,614",
-];
+const seamPath = () =>
+  BODY.seams.map(s => `M${s[0][0]} ${s[0][1]}L${s[1][0]} ${s[1][1]}`).join("");
 
 // ── Component ─────────────────────────────────────────────────────────────────
-
 interface ViewState { scale: number; tx: number; ty: number; }
 const INIT: ViewState = { scale: 1, tx: 0, ty: 0 };
+const clamp = (s: number) => Math.max(0.45, Math.min(7, s));
 
 export function AnatomyBody() {
-  const [view, setView] = useState<ViewState>(INIT);
+  const [view, setView]   = useState<ViewState>(INIT);
+  const [labels, setLabels] = useState(false);
+  const [active, setActive] = useState<MuscleId | null>(null);
   const svgRef  = useRef<SVGSVGElement>(null);
   const dragRef = useRef<{ x: number; y: number; tx: number; ty: number } | null>(null);
+  const ptrs    = useRef<Map<number, [number, number]>>(new Map());
+  const pinchD  = useRef<number | null>(null);
+  const lastTap = useRef(0);
 
-  // Scroll wheel → zoom around centre
+  const mesh   = useMemo(buildMesh, []);
+  const patches = useMemo(patchPaths, []);
+  const seams  = useMemo(seamPath, []);
+
   useEffect(() => {
-    const el = svgRef.current;
-    if (!el) return;
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault();
-      const f = e.deltaY < 0 ? 1.12 : 0.9;
-      setView(v => ({ ...v, scale: Math.max(0.4, Math.min(6, v.scale * f)) }));
-    };
+    const el = svgRef.current; if (!el) return;
+    const onWheel = (e: WheelEvent) => { e.preventDefault(); setView(v => ({ ...v, scale: clamp(v.scale * (e.deltaY < 0 ? 1.12 : 0.9)) })); };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
   }, []);
 
   const onPD = useCallback((e: React.PointerEvent<SVGSVGElement>) => {
-    svgRef.current?.setPointerCapture(e.pointerId);
-    dragRef.current = { x: e.clientX, y: e.clientY, tx: view.tx, ty: view.ty };
-  }, [view.tx, view.ty]);
-
+    (e.target as Element).setPointerCapture?.(e.pointerId);
+    ptrs.current.set(e.pointerId, [e.clientX, e.clientY]);
+    const now = Date.now();
+    if (now - lastTap.current < 280 && ptrs.current.size === 1) setView(INIT);   // double-tap reset
+    lastTap.current = now;
+    if (ptrs.current.size === 1) setView(v => { dragRef.current = { x: e.clientX, y: e.clientY, tx: v.tx, ty: v.ty }; return v; });
+    else if (ptrs.current.size === 2) { const [a, b] = [...ptrs.current.values()]; pinchD.current = Math.hypot(a[0]-b[0], a[1]-b[1]); dragRef.current = null; }
+  }, []);
   const onPM = useCallback((e: React.PointerEvent<SVGSVGElement>) => {
+    if (ptrs.current.has(e.pointerId)) ptrs.current.set(e.pointerId, [e.clientX, e.clientY]);
+    if (ptrs.current.size >= 2 && pinchD.current) {
+      const [a, b] = [...ptrs.current.values()]; const d = Math.hypot(a[0]-b[0], a[1]-b[1]);
+      const f = d / pinchD.current; pinchD.current = d;
+      setView(v => ({ ...v, scale: clamp(v.scale * f) })); return;
+    }
     if (!dragRef.current) return;
-    setView(v => ({
-      ...v,
-      tx: dragRef.current!.tx + e.clientX - dragRef.current!.x,
-      ty: dragRef.current!.ty + e.clientY - dragRef.current!.y,
-    }));
+    const d = dragRef.current; setView(v => ({ ...v, tx: d.tx + e.clientX - d.x, ty: d.ty + e.clientY - d.y }));
+  }, []);
+  const onPU = useCallback((e: React.PointerEvent<SVGSVGElement>) => {
+    ptrs.current.delete(e.pointerId);
+    if (ptrs.current.size < 2) pinchD.current = null;
+    if (ptrs.current.size === 0) dragRef.current = null;
   }, []);
 
-  const onPU = useCallback(() => { dragRef.current = null; }, []);
-
-  const zoom = (f: number) =>
-    setView(v => ({ ...v, scale: Math.max(0.4, Math.min(6, v.scale * f)) }));
-
-  // Zoom centred on figure midpoint (140, 325)
-  const cx = 140, cy = 325;
-  const transform = `translate(${cx + view.tx}, ${cy + view.ty}) scale(${view.scale}) translate(${-cx}, ${-cy})`;
+  const zoom = (f: number) => setView(v => ({ ...v, scale: clamp(v.scale * f) }));
+  const transform = `translate(${CX + view.tx}, ${CY + view.ty}) scale(${view.scale}) translate(${-CX}, ${-CY})`;
 
   return (
-    <div className="flex flex-col h-full select-none" style={{ background: "#000" }}>
+    <div className="flex h-full w-full select-none" style={{ background: "#070709" }}>
 
-      {/* Controls */}
-      <div className="flex items-center justify-end px-4 pt-3 pb-1 gap-1 flex-shrink-0">
-        <CtrlBtn onClick={() => zoom(1.2)}  title="Zoom in">  <ZoomIn  className="w-3.5 h-3.5" /></CtrlBtn>
-        <CtrlBtn onClick={() => zoom(0.85)} title="Zoom out"> <ZoomOut className="w-3.5 h-3.5" /></CtrlBtn>
-        <CtrlBtn onClick={() => setView(INIT)} title="Reset"> <RotateCcw className="w-3.5 h-3.5" /></CtrlBtn>
-      </div>
+      {/* ── Left rail: muscle groups ── */}
+      <aside className="w-[180px] flex-shrink-0 border-r border-white/[0.06] flex flex-col">
+        <div className="flex-1 overflow-y-auto py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {MUSCLES.map(m => {
+            const on = active === m.id;
+            return (
+              <button key={m.id}
+                onMouseEnter={() => setActive(m.id)}
+                onMouseLeave={() => setActive(a => (a === m.id ? null : a))}
+                onClick={() => setActive(a => (a === m.id ? null : m.id))}
+                className={`group flex items-center gap-2.5 w-full pl-4 pr-3 py-2 text-left transition-colors duration-150 ${on ? "bg-white/[0.06]" : "hover:bg-white/[0.03]"}`}
+              >
+                <span className="w-5 h-5 flex items-center justify-center flex-shrink-0"
+                  style={{ color: on ? "rgba(255,255,255,0.95)" : "rgba(255,255,255,0.45)" }}
+                  dangerouslySetInnerHTML={{ __html: MUSCLE_ICONS[m.id] }} />
+                <span className="text-[12px] tracking-wide" style={{ color: on ? "#fff" : "rgba(255,255,255,0.55)" }}>{m.label}</span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="flex items-center justify-between px-4 py-3 border-t border-white/[0.06]">
+          <span className="text-[11px]" style={{ color: "rgba(255,255,255,0.5)" }}>Show Labels</span>
+          <button onClick={() => setLabels(l => !l)} role="switch" aria-checked={labels}
+            className={`relative w-9 h-5 rounded-full flex-shrink-0 transition-colors ${labels ? "bg-white/80" : "bg-white/15"}`}>
+            <span className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full transition-transform ${labels ? "translate-x-4 bg-[#070709]" : "bg-white/70"}`} />
+          </button>
+        </div>
+      </aside>
 
-      {/* SVG viewport */}
-      <div className="flex-1 min-h-0 overflow-hidden flex items-center justify-center">
-        <svg
-          ref={svgRef}
-          viewBox="0 0 280 650"
-          width="100%"
-          height="100%"
-          style={{ display: "block", maxHeight: "100%", touchAction: "none", userSelect: "none",
-                   cursor: dragRef.current ? "grabbing" : "grab" }}
-          onPointerDown={onPD}
-          onPointerMove={onPM}
-          onPointerUp={onPU}
-          onPointerCancel={onPU}
-        >
-          {/* Pure black background */}
-          <rect width="280" height="650" fill="#000" />
+      {/* ── Stage ── */}
+      <div className="relative flex-1 min-w-0 flex flex-col">
+        {/* Header */}
+        <div className="flex items-center justify-between px-5 pt-4 pb-2 flex-shrink-0">
+          <div className="flex items-center gap-1.5 text-[13px]" style={{ color: "rgba(255,255,255,0.55)" }}>
+            <ChevronLeft className="w-4 h-4" /> Exercise
+          </div>
+          <div className="text-center">
+            <div className="text-[15px] font-medium text-white">Body</div>
+            <div className="text-[10px] tracking-wide" style={{ color: "rgba(255,255,255,0.4)" }}>Muscular Anatomy</div>
+          </div>
+          <div className="flex items-center gap-2" style={{ color: "rgba(255,255,255,0.5)" }}>
+            <Info className="w-4 h-4" /><MoreHorizontal className="w-4 h-4" />
+          </div>
+        </div>
 
-          {/* Wireframe mesh */}
-          <g
-            transform={transform}
-            stroke="rgba(255,255,255,0.82)"
-            strokeWidth="0.62"
-            fill="none"
-            strokeLinejoin="round"
-          >
-            {TRIS.map((pts, i) => <polygon key={i} points={pts} />)}
-          </g>
-        </svg>
-      </div>
+        {/* Right control cluster */}
+        <div className="absolute top-16 right-5 z-10 flex flex-col rounded-2xl overflow-hidden border border-white/[0.08]" style={{ background: "rgba(255,255,255,0.03)" }}>
+          <Ctrl onClick={() => setView(INIT)} title="Recenter"><Crosshair className="w-4 h-4" /></Ctrl>
+          <Ctrl onClick={() => zoom(1.2)}  title="Zoom in"><ZoomIn   className="w-4 h-4" /></Ctrl>
+          <Ctrl onClick={() => zoom(0.84)} title="Zoom out"><ZoomOut className="w-4 h-4" /></Ctrl>
+          <Ctrl onClick={() => setView(INIT)} title="Reset"><RotateCcw className="w-4 h-4" /></Ctrl>
+        </div>
 
-      {/* Footer hint */}
-      <div className="text-center pb-2 flex-shrink-0">
-        <span className="text-[8px] font-mono tracking-[0.22em]" style={{ color: "rgba(255,255,255,0.18)" }}>
-          DRAG · SCROLL TO ZOOM
-        </span>
+        {/* SVG */}
+        <div className="flex-1 min-h-0 overflow-hidden flex items-center justify-center">
+          <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} width="100%" height="100%"
+            style={{ display: "block", maxHeight: "100%", touchAction: "none", cursor: dragRef.current ? "grabbing" : "grab" }}
+            onPointerDown={onPD} onPointerMove={onPM} onPointerUp={onPU} onPointerCancel={onPU}>
+            <rect width={W} height={H} fill="#070709" />
+            <g transform={transform} fill="none" strokeLinecap="round" strokeLinejoin="round">
+
+              {/* mesh — per muscle, per depth tier */}
+              {mesh.map(g => g.tiers.map((d, t) => d && (
+                <path key={`${g.muscle}-${t}`} d={d}
+                  stroke="#ffffff"
+                  strokeWidth={(active === g.muscle ? TIER_SW[t] + 0.35 : TIER_SW[t])}
+                  opacity={active && active !== g.muscle ? TIER_OP[t] * 0.35 : (active === g.muscle ? Math.min(1, TIER_OP[t] + 0.25) : TIER_OP[t])}
+                />
+              )))}
+
+              {/* front muscle patches (bright) */}
+              <g>
+                {patches.map(p => (
+                  <g key={p.id}>
+                    <path d={p.web} stroke="#dfe6f0" strokeWidth="0.4"
+                      opacity={active && active !== p.muscle ? 0.18 : 0.45} />
+                    <path d={p.outline} stroke="#ffffff"
+                      strokeWidth={active === p.muscle ? 1.2 : 0.8}
+                      opacity={active && active !== p.muscle ? 0.4 : 0.95} />
+                  </g>
+                ))}
+                <path d={seams} stroke="#ffffff" strokeWidth="0.7" opacity="0.85" />
+              </g>
+
+              {/* labels */}
+              {labels && (
+                <g fontSize="8" fontFamily="ui-monospace, monospace" fill="#cdd7e6" stroke="none" textAnchor="middle">
+                  {MUSCLES.map(m => m.lx != null && m.ly != null && (
+                    <text key={m.id} x={m.lx} y={m.ly} opacity={active === m.id ? 1 : 0.6}>{m.label}</text>
+                  ))}
+                </g>
+              )}
+            </g>
+          </svg>
+        </div>
+
+        {/* Footer hint */}
+        <div className="text-center pb-3 flex-shrink-0">
+          <span className="text-[10px] tracking-wide" style={{ color: "rgba(255,255,255,0.32)" }}>
+            {active ? MUSCLES.find(m => m.id === active)?.label : "Pinch to zoom  ·  Drag to pan  ·  Double tap to reset"}
+          </span>
+        </div>
       </div>
     </div>
   );
 }
 
-// ── Control button ─────────────────────────────────────────────────────────────
-
-function CtrlBtn({ onClick, title, children }: {
-  onClick: () => void; title: string; children: React.ReactNode;
-}) {
+function Ctrl({ onClick, title, children }: { onClick: () => void; title: string; children: React.ReactNode }) {
   return (
-    <button
-      onClick={onClick}
-      title={title}
-      className="w-7 h-7 flex items-center justify-center rounded-lg transition-all duration-150"
-      style={{ color: "rgba(255,255,255,0.28)" }}
-      onMouseEnter={e => (e.currentTarget.style.color = "rgba(255,255,255,0.75)")}
-      onMouseLeave={e => (e.currentTarget.style.color = "rgba(255,255,255,0.28)")}
-    >
+    <button onClick={onClick} title={title}
+      className="w-10 h-10 flex items-center justify-center transition-colors"
+      style={{ color: "rgba(255,255,255,0.45)" }}
+      onMouseEnter={e => (e.currentTarget.style.color = "rgba(255,255,255,0.9)")}
+      onMouseLeave={e => (e.currentTarget.style.color = "rgba(255,255,255,0.45)")}>
       {children}
     </button>
   );

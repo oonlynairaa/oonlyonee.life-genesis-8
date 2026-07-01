@@ -3,18 +3,20 @@
 // Wraps module content so it is always vertically centred (centre takes
 // priority — content radiates from the middle, never top-anchored). When the
 // content overflows it scrolls, but the scrollbar is never shown; instead a
-// minimal Codex-style tick indicator communicates how much there is and where
-// you are. The indicator is a smooth ENVELOPE (gaussian taper) — it peaks at
-// the current scroll position and tapers gradually outward, and is never a
-// flat row of equal ticks. Works on both the vertical and horizontal axes.
+// minimal Codex-style dot indicator communicates how much there is and where
+// you are. The indicator is a smooth ENVELOPE (gaussian taper) — a series of
+// dots that ENLARGE toward the current scroll position and shrink gradually
+// outward, and is never a flat row of equal dots. Works on both the vertical
+// and horizontal axes.
 // ═══════════════════════════════════════════════════════════════════════════
 
 import { useRef, useState, useCallback, useEffect, type ReactNode } from "react";
 
-const TICKS = 18;
-const MIN_LEN = 4;   // px — smallest tick (the envelope never goes flat to 0)
-const MAX_LEN = 16;  // px — tallest/widest tick at the focus point
-const THICK = 2;     // px — tick thickness
+const DOTS = 18;
+const MIN_DOT = 2.5;  // px — capsule LENGTH at rest/off-focus AND the constant width
+const MAX_DOT = 7.7;  // px — capsule length at the focused scroll position
+const SHARP = 2.2;    // >1 sharpens the envelope: bigger = tighter, more precise peak
+const GAP = 7;        // px — spacing between capsules (sparse, never congested)
 
 interface AxisMetrics {
   overflow: boolean;
@@ -22,33 +24,44 @@ interface AxisMetrics {
   visible: number; // 0..1 fraction currently visible
 }
 
-function ScrollTicks({
-  orientation, ratio, visible,
-}: AxisMetrics & { orientation: "vertical" | "horizontal" }) {
+function ScrollDots({
+  orientation, ratio, visible, scrolling,
+}: AxisMetrics & { orientation: "vertical" | "horizontal"; scrolling: boolean }) {
   const vertical = orientation === "vertical";
   // Focus index = where we currently are; sigma (spread) grows with how much
   // is visible, so a large viewport gives a broad, gentle envelope.
-  const center = ratio * (TICKS - 1);
-  const sigma = Math.min(TICKS, Math.max(1.6, visible * TICKS * 0.6));
+  const center = ratio * (DOTS - 1);
+  const sigma = Math.min(DOTS, Math.max(0.85, visible * DOTS * 0.28));
 
+  // The bars FLOAT OUTSIDE the card: the vertical bar sits just past the right
+  // edge, the horizontal bar just below the bottom edge. items-start anchors each
+  // capsule to the card-facing edge so it grows OUTWARD (away from the card) into
+  // the empty margin, rather than pushing inward to make room.
   const wrap = vertical
-    ? "absolute right-2.5 top-1/2 -translate-y-1/2 flex flex-col items-center gap-[5px]"
-    : "absolute bottom-2.5 left-1/2 -translate-x-1/2 flex flex-row items-center gap-[5px]";
+    ? "absolute left-full top-1/2 -translate-y-1/2 ml-3 flex flex-col items-start"
+    : "absolute top-full left-1/2 -translate-x-1/2 mt-3 flex flex-row items-start";
 
   return (
-    <div className={`pointer-events-none z-30 ${wrap}`} aria-hidden="true">
-      {Array.from({ length: TICKS }).map((_, i) => {
-        const g = Math.exp(-((i - center) ** 2) / (2 * sigma * sigma)); // 0..1 bell
-        const len = MIN_LEN + (MAX_LEN - MIN_LEN) * g;
-        const opacity = 0.16 + 0.64 * g;
+    <div className={`pointer-events-none z-30 ${wrap}`} style={{ gap: GAP }} aria-hidden="true">
+      {Array.from({ length: DOTS }).map((_, i) => {
+        const bell = Math.exp(-((i - center) ** 2) / (2 * sigma * sigma)); // 0..1 bell
+        const g = Math.pow(bell, SHARP); // sharpen → steeper, more precise falloff
+        // Length slope only appears WHILE scrolling; at rest every capsule is uniform.
+        const len = scrolling ? MIN_DOT + (MAX_DOT - MIN_DOT) * g : MIN_DOT;
+        // Fill always marks the scroll position — SOLID/opaque (no alpha layers):
+        // a clean grey that brightens toward the focus. Stays whether moving or not.
+        const v = Math.round((0.30 + 0.65 * g) * 255);
+        const fill = `rgb(${v}, ${v}, ${v})`;
+        // Capsule: constant thin width (= smallest dot), extends along its length
+        // toward the focus. Length is cross-axis, so positions never shift.
         const style: React.CSSProperties = vertical
-          ? { width: len, height: THICK, opacity }
-          : { height: len, width: THICK, opacity };
+          ? { width: len, height: MIN_DOT, backgroundColor: fill }
+          : { height: len, width: MIN_DOT, backgroundColor: fill };
         return (
           <span
             key={i}
             style={style}
-            className="rounded-full bg-foreground transition-[width,height,opacity] duration-200 ease-out"
+            className="rounded-full transition-[width,height,background-color] duration-200 ease-out"
           />
         );
       })}
@@ -65,6 +78,20 @@ const EMPTY: AxisMetrics = { overflow: false, ratio: 0, visible: 1 };
 export function CenterScroll({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const [m, setM] = useState<Metrics>({ v: EMPTY, h: EMPTY });
+  const [scrolling, setScrolling] = useState(false);
+  const idleTimer = useRef<number | undefined>(undefined);
+
+  // Mark active scrolling; flip back to idle a short beat after motion stops,
+  // so the size slope eases back to uniform dots once the user lets go.
+  const onScroll = useCallback(() => {
+    measure();
+    setScrolling(true);
+    if (idleTimer.current) clearTimeout(idleTimer.current);
+    idleTimer.current = window.setTimeout(() => setScrolling(false), 220);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => () => { if (idleTimer.current) clearTimeout(idleTimer.current); }, []);
 
   const measure = useCallback(() => {
     const el = ref.current;
@@ -99,14 +126,16 @@ export function CenterScroll({ children }: { children: ReactNode }) {
 
   return (
     <div className="relative h-full w-full">
-      <div ref={ref} onScroll={measure} className="h-full w-full overflow-auto">
+      {/* rounded-3xl clips the scrolling content to the card's corners (the card
+          itself no longer clips, so the indicator bars can float outside it). */}
+      <div ref={ref} onScroll={onScroll} className="h-full w-full overflow-auto rounded-3xl">
         {/* min-h-full + justify-center → centred when short, scrolls when tall */}
         <div className="min-h-full w-full flex flex-col justify-center">
           {children}
         </div>
       </div>
-      {m.v.overflow && <ScrollTicks orientation="vertical" {...m.v} />}
-      {m.h.overflow && <ScrollTicks orientation="horizontal" {...m.h} />}
+      {m.v.overflow && <ScrollDots orientation="vertical" scrolling={scrolling} {...m.v} />}
+      {m.h.overflow && <ScrollDots orientation="horizontal" scrolling={scrolling} {...m.h} />}
     </div>
   );
 }

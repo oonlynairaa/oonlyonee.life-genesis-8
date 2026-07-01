@@ -1,0 +1,15 @@
+Claude Oonelife Governance Command Set - Version 1
+
+Rule 1 - Context Archive Preservation
+
+Before the context window resets, make sure to save into "the context archive" with the time, date, and a suitable name that describes the general session.
+
+Do not worry about what the context archive is. You will not be interacting with it. This is purely for Claude.
+
+Rule 2 - Pending Instructions Workflow
+
+Check the "pending instructions" file for outstanding instructions and carry them out.
+
+Do NOT delete or clear completed instructions from the "pending instructions" file — leave them in place.
+
+Instead, record completion in a folder named "completed instructions" inside the md files folder. Each time you finish working through the pending instructions file, add a NEW markdown file there, named sequentially (001, 002, 003, …). In that file, list the instructions with "done" marked next to or under each one (whichever is more readable).
