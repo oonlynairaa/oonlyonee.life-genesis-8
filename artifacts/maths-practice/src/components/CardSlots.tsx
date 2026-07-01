@@ -38,7 +38,7 @@ export function CardSlotsRoot({ fill, expanded, children }: { fill?: boolean; ex
         {/* floating slots (relative to the card edges) */}
         <div ref={tr}   className="absolute bottom-full right-0 mb-3 z-30 flex items-center gap-2" />
         <div ref={bl}   className="absolute top-full left-0 mt-3 z-30 flex items-center gap-2" />
-        <div ref={left} className="absolute right-full top-0 mr-3 z-30 flex h-full flex-col items-end justify-center gap-2" />
+        <div ref={left} className="absolute right-full top-0 mr-3 z-30 flex h-full flex-col items-end justify-start pt-1 gap-2" />
       </div>
     </Ctx.Provider>
   );

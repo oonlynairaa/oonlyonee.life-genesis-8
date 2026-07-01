@@ -7,7 +7,7 @@ import {
   Hash, BrainCircuit, Lightbulb, ScrollText, Compass,
   Landmark, Mic, Dumbbell, BarChart2, Wallet, Clock,
   Globe, Layers, Settings, X, Pin, PinOff, Music2, LayoutGrid,
-  Folder, FolderOpen, Trash2,
+  Folder, FolderOpen, Trash2, Sparkles,
 } from "lucide-react";
 import { CenterScroll } from "@/components/CenterScroll";
 import { CardSlotsRoot } from "@/components/CardSlots";
@@ -32,6 +32,7 @@ import { ModuleHistory }             from "@/modules/ModuleHistory";
 import { ModuleWorldHistory }        from "@/modules/ModuleWorldHistory";
 import { ModuleSheet }               from "@/modules/ModuleSheet";
 import { ModuleMusic }               from "@/modules/ModuleMusic";
+import { ModuleIntro }               from "@/modules/ModuleIntro";
 
 // ─── Types & constants ────────────────────────────────────────────────────────
 
@@ -39,7 +40,7 @@ const SKILLS_STORAGE_KEY = "petra-module-last-practiced";
 const SETTINGS_W = 288;
 
 type ModuleId =
-  | "spider" | "maths" | "music" | "memory" | "logic" | "news"
+  | "intro" | "spider" | "maths" | "music" | "memory" | "logic" | "news"
   | "geography" | "politics" | "transcription" | "exercise"
   | "finance" | "history" | "worldhistory" | "sheet" | "skills";
 
@@ -56,6 +57,7 @@ const MODULES: {
   fill?: boolean; // module manages its own full-bleed card layout (skip CenterScroll)
   bare?: boolean; // module renders its OWN stage (no shared ModuleCard frame at all)
 }[] = [
+  { id: "intro",         label: "Intro",        description: "A cinematic welcome — what will you do with oonlyonee.life?",                                                                    Icon: Sparkles,     Component: ModuleIntro,  fill: true },
   { id: "spider",        label: "Brain Map",    description: "Visual map of all your practiced skills and how they connect across modules.",                                                Icon: SpiderIcon,   Component: ModuleSpider },
   { id: "maths",         label: "Maths",        description: "Arithmetic practice — addition, subtraction, multiplication and division across configurable difficulty levels.",           Icon: Hash,         Component: MathsPractice },
   { id: "music",         label: "Music",        description: "Ambient sound generator. Choose a mood and let it run in the background while you work.",                                   Icon: Music2,       Component: ModuleMusic },
@@ -1207,7 +1209,7 @@ function NavCapsule({
 const queryClient = new QueryClient();
 
 function AppInner() {
-  const [activeId,       setActiveId]       = useState<ModuleId>("maths");
+  const [activeId,       setActiveId]       = useState<ModuleId>("intro");
   const [navPosition,    setNavPosition]    = useState<NavPosition>(() => loadLS("petra-nav-position", "bottom"));
   const [cardExpanded,   setCardExpanded]   = useState<boolean>(() => loadLS("petra-card-expanded", false));
   useEffect(() => {
@@ -1216,8 +1218,13 @@ function AppInner() {
   }, [cardExpanded]);
   const [orderedIds,     setOrderedIds]     = useState<string[]>(() => {
     const saved = loadLS<string[] | null>("petra-ordered-ids", null);
-    if (Array.isArray(saved) && saved.length > 0) return saved;
-    return MODULES.map(m => m.id);
+    const all = MODULES.map(m => m.id);
+    if (Array.isArray(saved) && saved.length > 0) {
+      // keep the saved order, but surface any new modules (e.g. Intro) up front
+      const missing = all.filter(id => !saved.includes(id));
+      return [...missing, ...saved];
+    }
+    return all;
   });
   const [hiddenIds,      setHiddenIds]      = useState<ModuleId[]>(() => loadLS("petra-hidden-ids", []));
   const [settingsOpen,   setSettingsOpen]   = useState(false);

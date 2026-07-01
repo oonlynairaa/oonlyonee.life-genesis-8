@@ -20,8 +20,8 @@ type Mode = "cells" | "sheet" | "presentation" | "draw";
 const MODES: { id: Mode; label: string; Icon: React.ComponentType<{ className?: string }> }[] = [
   { id: "cells",        label: "Cells",        Icon: Table2   },
   { id: "sheet",        label: "Sheet",        Icon: FileText },
-  { id: "presentation", label: "Presentation", Icon: Monitor  },
-  { id: "draw",         label: "Draw",         Icon: Pencil   },
+  { id: "presentation", label: "Screen",       Icon: Monitor  },
+  { id: "draw",         label: "Pad",          Icon: Pencil   },
 ];
 
 interface Slide { id: string; title: string; subtitle: string; }
@@ -147,6 +147,34 @@ function VirtualGrid({ cells, onChange }: { cells: Record<string, string>; onCha
 
 // ─── Presentation (slides) ───────────────────────────────────────────────────────
 
+// An empty slide field shows a placeholder CAPSULE BOX at the field's size (title
+// vs subtitle) with a breathing cursor inside — so it clearly reads as a slot to
+// fill on a presentation slide. Once you type, the caret + text take over.
+function SlideField({ value, onChange, big }: { value: string; onChange: (v: string) => void; big?: boolean }) {
+  return (
+    <div className="relative w-full flex items-center justify-center">
+      <input
+        value={value}
+        onChange={e => onChange(e.target.value)}
+        aria-label={big ? "Slide title" : "Slide subtitle"}
+        style={{ caretColor: value === "" ? "transparent" : undefined }}
+        className={`w-full text-center bg-transparent outline-none relative z-10 ${big ? "text-3xl md:text-5xl font-light tracking-tight text-foreground" : "text-base md:text-lg text-muted-foreground"}`}
+      />
+      {value === "" && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+          <div className={`flex items-center justify-center rounded-2xl border border-dashed ${big ? "w-[min(66%,360px)] h-[68px] border-white/20" : "w-[min(48%,240px)] h-[44px] border-white/[0.14]"}`}>
+            <motion.span
+              className={`rounded-full bg-primary ${big ? "h-7 w-[2px]" : "h-5 w-[2px]"}`}
+              animate={{ opacity: [0.2, 0.95, 0.2] }}
+              transition={{ duration: 1.4, repeat: Infinity, ease: "easeInOut" }}
+            />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function SlidesBody({ slides, onChange }: { slides: Slide[]; onChange: (s: Slide[]) => void }) {
   const list = slides.length > 0 ? slides : [{ id: "1", title: "", subtitle: "" }];
   const [activeIdx, setActiveIdx] = useState(0);
@@ -157,43 +185,34 @@ function SlidesBody({ slides, onChange }: { slides: Slide[]; onChange: (s: Slide
 
   return (
     <>
-      {/* Slide previews → standalone card floating to the LEFT of the main card.
-          The add control is its own capsule (with tooltip) below the previews. */}
+      {/* Slide previews → each a SINGULAR card (no enclosing card) with its number
+          on the LEFT. The add control is its own +-capsule below. */}
       <CardSlot slot="left">
-        <div className="flex flex-col items-center gap-2 max-h-full">
-          <div className={`flex flex-col items-center gap-3 p-2.5 rounded-2xl bg-background/85 backdrop-blur-2xl border border-white/[0.08] shadow-[0_16px_50px_rgba(0,0,0,0.5)] overflow-y-auto ${hideScroll}`}>
-            {list.map((slide, i) => (
-              <button key={slide.id} onClick={() => setActiveIdx(i)} className="flex flex-col items-center gap-1 flex-shrink-0">
-                <div className={`w-[52px] h-[33px] bg-background rounded-sm border-2 overflow-hidden flex flex-col ${i === activeIdx ? "border-primary/70" : "border-white/15"}`}>
-                  {slide.title && (
-                    <div className="flex-1 flex items-center justify-center px-0.5">
-                      <span className="text-[4px] text-muted-foreground/70 truncate w-full text-center leading-tight">{slide.title}</span>
-                    </div>
-                  )}
-                </div>
-                <span className="text-[9px] text-muted-foreground/50">{i + 1}</span>
-              </button>
-            ))}
+        <div className={`flex flex-col items-end gap-2.5 max-h-full overflow-y-auto pr-0.5 ${hideScroll}`}>
+          {list.map((slide, i) => (
+            <button key={slide.id} onClick={() => setActiveIdx(i)} className="group flex items-center gap-2 flex-shrink-0">
+              <span className={`text-[10px] font-mono tabular-nums ${i === activeIdx ? "text-foreground" : "text-muted-foreground/45"}`}>{i + 1}</span>
+              <div className={`w-[64px] h-[40px] rounded-md border overflow-hidden flex items-center justify-center px-1 bg-background/90 backdrop-blur-2xl shadow-[0_6px_20px_rgba(0,0,0,0.4)] transition-colors ${i === activeIdx ? "border-primary/70" : "border-white/[0.12] group-hover:border-white/25"}`}>
+                {slide.title
+                  ? <span className="text-[5px] text-muted-foreground/70 truncate w-full text-center leading-tight">{slide.title}</span>
+                  : <span className="w-6 h-[2px] rounded-full bg-white/15" />}
+              </div>
+            </button>
+          ))}
+          {/* add — centred in the middle below the preview card (card is 64px wide) */}
+          <div className="w-[64px] self-end flex justify-center flex-shrink-0">
+            <button onClick={add} title="Add slide" aria-label="Add slide"
+              className="w-9 h-9 rounded-full flex items-center justify-center bg-background/85 backdrop-blur-2xl border border-white/[0.08] shadow-[0_8px_30px_rgba(0,0,0,0.45)] text-muted-foreground/60 hover:text-foreground hover:bg-white/[0.06] transition-colors">
+              <Plus className="w-4 h-4" />
+            </button>
           </div>
-          <button onClick={add} title="Add slide" aria-label="Add slide"
-            className="w-9 h-9 flex-shrink-0 rounded-full flex items-center justify-center bg-background/85 backdrop-blur-2xl border border-white/[0.08] shadow-[0_8px_30px_rgba(0,0,0,0.45)] text-muted-foreground/60 hover:text-foreground hover:bg-white/[0.06] transition-colors">
-            <Plus className="w-4 h-4" />
-          </button>
         </div>
       </CardSlot>
 
-      {/* Slide canvas — fills the card */}
-      <div className="h-full w-full flex items-center justify-center overflow-auto p-10">
-        <div className="w-full max-w-3xl aspect-[16/9] bg-background shadow-md shadow-black/20 rounded-xl flex flex-col border border-white/[0.08]">
-          <div className="flex-[2] flex items-center justify-center px-14 border-b border-white/[0.06]">
-            <input value={active.title} onChange={e => patch(activeIdx, { title: e.target.value })} placeholder="Click to add title"
-              className="w-full text-center text-2xl text-foreground bg-transparent outline-none placeholder:text-muted-foreground/25 font-light" />
-          </div>
-          <div className="flex-[1] flex items-center justify-center px-14">
-            <input value={active.subtitle} onChange={e => patch(activeIdx, { subtitle: e.target.value })} placeholder="Click to add subtitle"
-              className="w-full text-center text-sm text-muted-foreground bg-transparent outline-none placeholder:text-muted-foreground/25" />
-          </div>
-        </div>
+      {/* The slide IS the card — no nested slide surface, it fills the main card. */}
+      <div className="h-full w-full flex flex-col items-center justify-center gap-7 px-10 md:px-20 py-14">
+        <SlideField big value={active.title}    onChange={v => patch(activeIdx, { title: v })} />
+        <SlideField     value={active.subtitle} onChange={v => patch(activeIdx, { subtitle: v })} />
       </div>
     </>
   );
