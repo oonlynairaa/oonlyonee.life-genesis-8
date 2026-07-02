@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Table2, FileText, Monitor, Pencil, Plus, Eraser, Trash2, Undo2, Download, Layers } from "lucide-react";
+import { Table2, FileText, Monitor, Pencil, Plus, Eraser, Trash2, Undo2, Download, Layers, WalletCards } from "lucide-react";
 import { CardSlot } from "@/components/CardSlots";
 import { DefaultCaret } from "@/components/DefaultCaret";
 import { CaretInput } from "@/components/CaretInput";
@@ -17,13 +17,14 @@ import { CaretInput } from "@/components/CaretInput";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-type Mode = "cells" | "sheet" | "presentation" | "draw";
+type Mode = "cells" | "sheet" | "presentation" | "draw" | "cuecards";
 
 const MODES: { id: Mode; label: string; Icon: React.ComponentType<{ className?: string }> }[] = [
-  { id: "cells",        label: "Cells",        Icon: Table2   },
-  { id: "sheet",        label: "Sheet",        Icon: FileText },
-  { id: "presentation", label: "Screen",       Icon: Monitor  },
-  { id: "draw",         label: "Pad",          Icon: Pencil   },
+  { id: "cells",        label: "Cells",        Icon: Table2      },
+  { id: "sheet",        label: "Sheet",        Icon: FileText    },
+  { id: "presentation", label: "Screen",       Icon: Monitor     },
+  { id: "draw",         label: "Pad",          Icon: Pencil      },
+  { id: "cuecards",     label: "Cues",         Icon: WalletCards },
 ];
 
 interface Slide { id: string; title: string; subtitle: string; }
@@ -418,6 +419,41 @@ function SheetPageSoon() {
   );
 }
 
+// ─── Cue Cards (flash cards) — coming soon ────────────────────────────────────────
+
+function CueCardsSoon() {
+  return (
+    <div className="w-full h-full flex flex-col items-center justify-center gap-6 p-8 text-center">
+      {/* fanned stack of cue cards, the top one showing a Q → A hint */}
+      <div className="relative" style={{ width: 210, height: 150 }}>
+        <div className="absolute inset-0 bg-white/[0.03] border border-white/10 rounded-xl shadow-[0_16px_50px_rgba(0,0,0,0.55)]"
+          style={{ transform: "rotate(-7deg) translate(-10px, 8px)" }} />
+        <div className="absolute inset-0 bg-white/[0.04] border border-white/10 rounded-xl shadow-[0_16px_50px_rgba(0,0,0,0.55)]"
+          style={{ transform: "rotate(4deg) translate(8px, 4px)" }} />
+        <div className="absolute inset-0 bg-white/[0.06] border border-white/10 rounded-xl shadow-[0_16px_50px_rgba(0,0,0,0.55)] p-4 flex flex-col justify-between text-left">
+          <div className="flex flex-col gap-2 opacity-30">
+            <span className="text-[9px] font-mono uppercase tracking-[0.24em] text-primary/90">Q</span>
+            <div className="h-1.5 rounded-full bg-white/30 w-[82%]" />
+            <div className="h-1.5 rounded-full bg-white/30 w-[58%]" />
+          </div>
+          <div className="flex items-center justify-between opacity-25">
+            <span className="text-[8px] font-mono uppercase tracking-[0.24em] text-muted-foreground">tap to flip</span>
+            <span className="text-[9px] font-mono uppercase tracking-[0.24em] text-primary/90">A</span>
+          </div>
+        </div>
+      </div>
+      <div className="flex flex-col items-center gap-2 max-w-xs">
+        <span className="text-[9px] font-mono uppercase tracking-[0.28em] text-muted-foreground/30 border border-muted-foreground/15 px-3 py-1 rounded-full">
+          Coming soon
+        </span>
+        <p className="text-[11px] font-mono text-muted-foreground/45 leading-relaxed">
+          <span className="text-muted-foreground/70">Flash cards</span> you write, flip and shuffle — drill anything until it sticks.
+        </p>
+      </div>
+    </div>
+  );
+}
+
 // ─── Main ────────────────────────────────────────────────────────────────────────
 
 export function ModuleSheet() {
@@ -524,6 +560,7 @@ export function ModuleSheet() {
             {sheet.mode === "sheet"        && <SheetPageSoon />}
             {sheet.mode === "presentation" && <SlidesBody   slides={sheet.slides} onChange={slides => updateSheet({ slides })} />}
             {sheet.mode === "draw"         && <DrawingBody  sheetId={sheet.id} value={sheet.drawing} onChange={drawing => updateSheet({ drawing })} />}
+            {sheet.mode === "cuecards"     && <CueCardsSoon />}
           </motion.div>
         </AnimatePresence>
       </div>

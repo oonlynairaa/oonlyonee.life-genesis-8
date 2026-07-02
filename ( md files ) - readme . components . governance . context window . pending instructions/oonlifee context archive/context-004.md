@@ -5,11 +5,12 @@
 > the single-caret system, and the scrub-bar dev tooling. Written 2026-07-01.
 
 Everything below is about `artifacts/maths-practice`. Run + git basics are in [context-003.md](context-003.md)
-(unchanged: `pnpm exec vite --config vite.config.ts`, PORT 5000). **v7 is now the latest pushed
-snapshot** — each version is its own PRIVATE GitHub repo `oonlynairaa/oonlyonee.life-vN` added as
-git remote `vN`; push the branch to `vN/main` (e.g. `git push v7 local-dev-rework:main`). Repos are
-created via the GitHub API using the token from git's credential manager (`gh` is NOT installed).
-Next version = v8. The dev server stops on session turnover — restart it.
+(unchanged: `pnpm exec vite --config vite.config.ts`, PORT 5000). **v8 is now the latest pushed
+snapshot** (v7 = finale features, v8 = consistency/optimization pass) — each version is its own
+PRIVATE GitHub repo `oonlynairaa/oonlyonee.life-vN` added as git remote `vN`; push the branch to
+`vN/main` (e.g. `git push v8 local-dev-rework:main`). Repos are created via the GitHub API using
+the token from git's credential manager (`gh` is NOT installed). Next version = v9. The dev server
+stops on session turnover — restart it.
 
 ## The one caret system (app-wide)
 - **`src/components/DefaultCaret.tsx`** — THE caret: a purple (`bg-primary`) rounded bar
@@ -133,6 +134,45 @@ off-centre during fp3–7, revisit. Confirm everything at the user's full-size v
   non-DefaultCaret in the app; this also fixed the long-standing `steps(1)` TS error).
 - The finale stage wrapper is a plain `div` (stationary by design).
 - `App.tsx`: extracted `ToggleRow` — the one Settings switch style (used by Wide card + Developer mode).
+
+## Newer modules/features (post-v8)
+- **Task List module** (`src/modules/ModuleTasks.tsx`, id `tasks`, fill, Icon ListChecks): reminders-style
+  checklist — capsule rows with pressable check circles, springy progress bar, add/remove steps
+  (CaretInput, Enter to add). Relevance chrome capsule (top-right CardSlot): **Once** (checks persist) /
+  **Daily** (checks clear at `petra-tasks-reset-time` "HH:MM", default 00:00; checked on mount + every
+  30s; also catches missed resets). State `petra-tasks-v1`. Settings: "Task List — Daily reset" time
+  input — module-specific settings now render FIRST in SettingsPanel (tasks, then maths, before Expand).
+- **Stack → Cue Cards mode** (`ModuleSheet.tsx`): 5th mode in the selector, `CueCardsSoon` coming-soon
+  page (fanned flash-card stack) mirroring SheetPageSoon.
+- `CaretInput` gained optional `placeholder` + `onKeyDown`.
+- **Carousel**: physical card row (prev/active/next all real cards, keyed by id, slide to slots; rem-aware
+  geometry; peek = max(44, 5% stage)); preview cards sit at 0.94 scale → ACTIVATE (click) expands to 1,
+  neighbours ease offscreen, purple rim aura flares→subtle hold. Nav row remounts after resize (zoom fix).
+- **Brain Map**: mouse-reactive silk web — imperative rAF warp (data-w-* attrs patched directly; tug
+  ~11px toward cursor, bend via quadratic midpoints, auto-relax when quiet >1.2s). Spider is `fill:true`
+  now (its h-full root measured 0 inside CenterScroll).
+- **NEXT BIG TASK (user-flagged): Gym module with real 3D model rendering** — external deps allowed
+  (e.g. three.js / react-three-fiber + GLTF models). Not started.
+
+## v9 additions (this push)
+- **Task List v2** (`petra-tasks-v2`, migrates v1): MULTIPLE lists as capsules on the card's LEFT edge
+  (green + check icon when fully complete; hold ~550ms → rename [inline CaretInput] / delete menu).
+  DATE capsule (top-right, left of the Once/Daily capsule): "YYYY Mon DD", hover → proximity ("today",
+  "in 2 wks 3 d", "5 days ago"); CLICK → the card becomes a month CALENDAR with a dot under each day
+  with activity (`petra-tasks-activity` {day: completions}); day-click sets the list's date; ‹ › month
+  arrows are capsules OUTSIDE the card at its midsection (new CardSlots slots: mid-left / mid-right).
+  Step rows: GREEN fill when completed, grey when not. Enter-to-add via CaretInput (which gained
+  `placeholder` + `onKeyDown`). Completions bump the Executive counter + activity ledger.
+- **Stack**: 5th mode "Cues" (id `cuecards`) — CueCardsSoon coming-soon page (fanned flash cards).
+- **Brain Map**: "Executive" skill (hue 292, Planning/Follow-through) — pathway thickness/brightness
+  grows with lifetime task completions (`petra-tasks-completed-total`, live via `petra-tasks-completed`
+  event; strength = 1−e^(−n/12)).
+- **Anatomy 360°**: true-3D loft (uses section z + rz), turntable about the vertical axis — drag
+  horizontally to spin (momentum glide, grab to stop), ↺/↻ nudge buttons + degree readout, front
+  detail (patches/seams/labels/hit-areas) fades by cos(φ)^1.6, imperative per-frame mesh rebuild
+  (data-mesh attrs), all depth tiers always mounted. Plus: hover-on-model highlight + info panel
+  (MUSCLES blurbs), triangulated patch tessellation, trap tubes, scm/patellae/adductor patches.
+- **Intro label** → "Z". **Panels feature** (3rd drag target/split view) was built then REMOVED on request.
 
 ## Files touched
 `src/modules/ModuleIntro.tsx` (finale, clock, ScrubBar, MorphFace), `src/components/DefaultCaret.tsx`,

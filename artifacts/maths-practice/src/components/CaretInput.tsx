@@ -13,7 +13,7 @@ function mctx() {
 // text-insertion point. The native caret is hidden globally (index.css); this renders
 // the DefaultCaret at the measured x of the cursor and follows it as you type/move.
 export function CaretInput({
-  value, onChange, className = "", style, wrapperClassName = "relative inline-block", wrapperStyle, ariaLabel,
+  value, onChange, className = "", style, wrapperClassName = "relative inline-block", wrapperStyle, ariaLabel, placeholder, onKeyDown,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -22,6 +22,8 @@ export function CaretInput({
   wrapperClassName?: string;
   wrapperStyle?: CSSProperties;
   ariaLabel?: string;
+  placeholder?: string;
+  onKeyDown?: (e: React.KeyboardEvent<HTMLInputElement>) => void;
 }) {
   const ref = useRef<HTMLInputElement>(null);
   const [c, setC] = useState({ x: 0, h: 0, show: false });
@@ -54,12 +56,14 @@ export function CaretInput({
         value={value}
         onChange={e => onChange(e.target.value)}
         onSelect={measure}
+        onKeyDown={onKeyDown}
         onKeyUp={measure}
         onClick={measure}
         onFocus={measure}
         onBlur={measure}
         onScroll={measure}
         aria-label={ariaLabel}
+        placeholder={placeholder}
         className={className}
         style={style}
       />

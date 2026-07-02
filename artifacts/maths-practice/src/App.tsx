@@ -7,7 +7,7 @@ import {
   Hash, BrainCircuit, Lightbulb, ScrollText, Compass,
   Landmark, Mic, Dumbbell, BarChart2, Wallet, Clock,
   Globe, Layers, Settings, X, Pin, PinOff, Music2, LayoutGrid,
-  Folder, FolderOpen, Trash2, Sparkles,
+  Folder, FolderOpen, Trash2, Sparkles, ListChecks,
 } from "lucide-react";
 import { CenterScroll } from "@/components/CenterScroll";
 import { CardSlotsRoot } from "@/components/CardSlots";
@@ -34,6 +34,7 @@ import { ModuleWorldHistory }        from "@/modules/ModuleWorldHistory";
 import { ModuleSheet }               from "@/modules/ModuleSheet";
 import { ModuleMusic }               from "@/modules/ModuleMusic";
 import { ModuleIntro }               from "@/modules/ModuleIntro";
+import { ModuleTasks }               from "@/modules/ModuleTasks";
 
 // ─── Types & constants ────────────────────────────────────────────────────────
 
@@ -43,7 +44,7 @@ const SETTINGS_W = 288;
 type ModuleId =
   | "intro" | "spider" | "maths" | "music" | "memory" | "logic" | "news"
   | "geography" | "politics" | "transcription" | "exercise"
-  | "finance" | "history" | "worldhistory" | "sheet" | "skills";
+  | "finance" | "history" | "worldhistory" | "sheet" | "skills" | "tasks";
 
 type FolderDef = { id: string; name: string; moduleIds: ModuleId[] };
 
@@ -58,8 +59,8 @@ const MODULES: {
   fill?: boolean; // module manages its own full-bleed card layout (skip CenterScroll)
   bare?: boolean; // module renders its OWN stage (no shared ModuleCard frame at all)
 }[] = [
-  { id: "intro",         label: "Intro",        description: "A cinematic welcome — what will you do with oonlyonee.life?",                                                                    Icon: Sparkles,     Component: ModuleIntro,  fill: true },
-  { id: "spider",        label: "Brain Map",    description: "Visual map of all your practiced skills and how they connect across modules.",                                                Icon: SpiderIcon,   Component: ModuleSpider },
+  { id: "intro",         label: "Z",            description: "A cinematic welcome — what will you do with oonlyonee.life?",                                                                    Icon: Sparkles,     Component: ModuleIntro,  fill: true },
+  { id: "spider",        label: "Brain Map",    description: "Visual map of all your practiced skills and how they connect across modules.",                                                Icon: SpiderIcon,   Component: ModuleSpider, fill: true },
   { id: "maths",         label: "Maths",        description: "Arithmetic practice — addition, subtraction, multiplication and division across configurable difficulty levels.",           Icon: Hash,         Component: MathsPractice },
   { id: "music",         label: "Music",        description: "Ambient sound generator. Choose a mood and let it run in the background while you work.",                                   Icon: Music2,       Component: ModuleMusic },
   { id: "memory",        label: "Memory",       description: "Train your working memory with sequences, patterns and recall exercises designed to sharpen short-term retention.",         Icon: BrainCircuit, Component: ModuleB },
@@ -72,7 +73,8 @@ const MODULES: {
   { id: "finance",       label: "Finance",      description: "Receipt tracker. Log expenses, view category breakdowns and review your monthly spending at a glance.",                    Icon: Wallet,       Component: ModuleFinance },
   { id: "history",       label: "Activity Log", description: "A chronological log of everything you have done across all modules — your full practice history.",                         Icon: Clock,        Component: ModuleHistory },
   { id: "worldhistory",  label: "History",      description: "World and country history — timelines, events and context spanning from ancient civilisations to the present.",            Icon: Globe,        Component: ModuleWorldHistory },
-  { id: "sheet",         label: "Sheet",        description: "A clean writing surface. Notes, tables and sketches — persistent and always at hand.",                                     Icon: Layers,       Component: ModuleSheet, fill: true },
+  { id: "sheet",         label: "Stack",        description: "A clean writing surface. Notes, tables and sketches — persistent and always at hand.",                                     Icon: Layers,       Component: ModuleSheet, fill: true },
+  { id: "tasks",         label: "Task List",    description: "A reminders-style checklist. Check off steps to fill the progress bar — one-time or resetting daily.",                    Icon: ListChecks,   Component: ModuleTasks, fill: true },
   { id: "skills",        label: "Skills",       description: "Retention tracker across all modules. See which skills are sharp and which need revisiting.",                              Icon: BarChart2,    Component: ModuleSkills },
 ];
 
@@ -247,6 +249,18 @@ function SettingsRSVPSection({ rowClass, selectClass }: { rowClass: string; sele
   );
 }
 
+// ─── Module carousel ─────────────────────────────────────────────────────────
+// The modules are a PHYSICAL row of cards. The active one is centred; its
+// neighbours are real cards parked mostly offscreen with a sliver (PEEK_PX)
+// visible at each screen edge. Switching slides the WHOLE row one slot — the
+// outgoing card physically travels to the edge (dropping under the incoming
+// one), the neighbour glides into the centre, and the far card slides in/out
+// beyond the edge. Nothing crossfades; badges ride their own card.
+// Visible sliver of each parked neighbour — scales with the stage so it stays
+// noticeable on large screens (40px reads as nothing at 2000px wide).
+const peekFor = (stageW: number) => Math.max(44, Math.round(stageW * 0.05));
+const ROW_SPRING = { type: "spring" as const, stiffness: 300, damping: 34 };
+
 // ─── Settings Panel ──────────────────────────────────────────────────────────
 
 // A labelled row with the standard toggle switch — the one switch style used in Settings.
@@ -312,6 +326,14 @@ function SettingsPanel({
   const [devMode, setDevModeState] = useState(getDevMode);
   const toggleDevMode = () => { const v = !devMode; setDevModeState(v); setDevMode(v); };
 
+  // Task List — the time of day a "daily" list clears its checks (module reads this).
+  const [tasksResetTime, setTasksResetTime] = useState(() => localStorage.getItem("petra-tasks-reset-time") || "00:00");
+  const updateTasksResetTime = (v: string) => {
+    if (!v) return;
+    setTasksResetTime(v);
+    localStorage.setItem("petra-tasks-reset-time", v);
+  };
+
   const anim = settingsAnim(navAnimOrigin);
 
   return (
@@ -363,13 +385,29 @@ function SettingsPanel({
       </div>
 
       <div className="flex flex-col gap-1 select-auto" onPointerDown={e => e.stopPropagation()}>
-        {/* Sheet-specific — widen the floating card */}
-        {activeModuleId === "sheet" && (
+        {/* ── Module-specific settings come FIRST — the active module's controls are
+            always the foremost thing in the panel ── */}
+
+        {/* Task List — when a daily list clears its checks */}
+        {activeModuleId === "tasks" && (
           <>
-            <ToggleRow label="Wide card" hint="Extend the card horizontally" checked={cardExpanded} onToggle={() => setCardExpanded(!cardExpanded)} />
+            <div className="flex items-center justify-between py-2.5 px-3 rounded-lg opacity-70 hover:opacity-100 transition-opacity">
+              <div className="flex flex-col">
+                <span className="text-xs font-semibold font-mono text-muted-foreground">Task List — Daily reset</span>
+                <span className="text-[10px] text-muted-foreground/50">When a daily list unchecks itself</span>
+              </div>
+              <input
+                type="time"
+                value={tasksResetTime}
+                onChange={e => updateTasksResetTime(e.target.value)}
+                aria-label="Daily reset time"
+                className="bg-secondary border border-border rounded-md text-xs font-mono text-foreground px-2 py-1 outline-none cursor-pointer hover:border-primary/40 transition-colors [color-scheme:dark]"
+              />
+            </div>
             <div className="border-t border-border/40 my-1" />
           </>
         )}
+
         {/* Maths-specific */}
         {activeModuleId === "maths" && (
           <div className="flex flex-col gap-2 py-2.5 px-3 rounded-lg opacity-60 hover:opacity-90 transition-opacity">
@@ -385,6 +423,11 @@ function SettingsPanel({
           </div>
         )}
         {activeModuleId === "maths" && <div className="border-t border-border/40 my-1" />}
+
+        {/* Expand — widen ONLY the main floating card (see more without scrolling);
+            the nav, chrome capsules and edge peeks keep their size. */}
+        <ToggleRow label="Expand" hint="Widen the main card horizontally" checked={cardExpanded} onToggle={() => setCardExpanded(!cardExpanded)} />
+        <div className="border-t border-border/40 my-1" />
 
         {/* Nav position */}
         <div className="flex flex-col gap-2 py-2.5 px-3 rounded-lg opacity-60 hover:opacity-90 transition-opacity">
@@ -885,6 +928,21 @@ function NavCapsule({
     return () => document.removeEventListener("mousedown", h, { capture: true });
   }, [openFolderId]);
 
+  // Browser zoom / display-scale changes fire `resize` and invalidate framer's
+  // cached Reorder layout measurements, which can leave the icon row scattered or
+  // stretched. Remount the row (key bump) once the resize settles so it lays out
+  // fresh from CSS. Skipped mid-drag so an active reorder is never interrupted.
+  const [navEpoch, setNavEpoch] = useState(0);
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout>;
+    const onResize = () => {
+      clearTimeout(t);
+      t = setTimeout(() => { if (!isDraggingRef.current) setNavEpoch(e => e + 1); }, 180);
+    };
+    window.addEventListener("resize", onResize);
+    return () => { clearTimeout(t); window.removeEventListener("resize", onResize); };
+  }, []);
+
   const posClass: Record<NavPosition, string> = {
     bottom: "bottom-4 left-1/2 -translate-x-1/2",
     top:    "top-20 left-1/2 -translate-x-1/2",
@@ -1024,8 +1082,10 @@ function NavCapsule({
           )}
         </AnimatePresence>
 
-        {/* Scrollable module + folder icons — hold 200ms, then drag to reorder */}
+        {/* Scrollable module + folder icons — hold 200ms, then drag to reorder.
+            Keyed by navEpoch: remounts with fresh layout after zoom/resize. */}
         <Reorder.Group
+          key={`nav-row-${navEpoch}`}
           ref={reorderRef}
           axis={isVertical ? "y" : "x"}
           values={orderedIds}
@@ -1478,6 +1538,35 @@ function AppInner() {
     window.addEventListener("pointerup",   onUp);
   }, []);
 
+  // ── Carousel — modules sit side by side; switching slides the cards ─────────
+  // The sequence mirrors the nav wheel exactly: orderedIds → visible modules.
+  const modSeq = useMemo(
+    () => orderedIds.filter((id): id is ModuleId =>
+      MODULES.some(m => m.id === id) && !hiddenIds.includes(id as ModuleId)),
+    [orderedIds, hiddenIds]
+  );
+  const seqIdx = modSeq.indexOf(activeId);
+  const prevId = seqIdx > 0 ? modSeq[seqIdx - 1] : null;
+  const nextId = seqIdx !== -1 && seqIdx < modSeq.length - 1 ? modSeq[seqIdx + 1] : null;
+
+  // Stage width drives the row geometry (each card's parked position is computed
+  // in px so the whole row slides as one physical unit).
+  const stageRef = useRef<HTMLDivElement>(null);
+  const [stageW, setStageW] = useState(0);
+  useEffect(() => {
+    const el = stageRef.current; if (!el) return;
+    const ro = new ResizeObserver(() => setStageW(el.clientWidth));
+    ro.observe(el);
+    setStageW(el.clientWidth);
+    return () => ro.disconnect();
+  }, []);
+
+  // A freshly slid-in card is a PREVIEW — click it to make it active & usable.
+  // Activation flares a faint purple aura behind the card, which slowly dims to a
+  // very subtle glow and stays until the next module switch (which resets to preview).
+  const [engaged, setEngaged] = useState(false);
+  useEffect(() => setEngaged(false), [activeId]);
+
   const handleSetActiveId = (id: ModuleId) => {
     const noTrack = new Set<ModuleId>(["skills", "history", "spider"]);
     if (!noTrack.has(id)) {
@@ -1505,14 +1594,96 @@ function AppInner() {
     <HintContext.Provider value={hintState === "open"}>
     <div ref={mainRef} className="h-[100dvh] bg-background overflow-hidden relative">
       <main className="absolute inset-0 overflow-hidden" style={mainStyle}>
-        <div className="h-full flex items-center justify-center px-3 sm:px-6 py-14">
-          {active.bare
-            ? <div className="w-full h-full"><active.Component /></div>
-            : <CardSlotsRoot fill={active.fill} expanded={cardExpanded}>
-                {active.fill
-                  ? <active.Component />
-                  : <CenterScroll><active.Component /></CenterScroll>}
-              </CardSlotsRoot>}
+        <div ref={stageRef} className="relative h-full">
+          {active.bare ? (
+            <div className="w-full h-full"><active.Component /></div>
+          ) : (
+            /* ── the physical card row ─────────────────────────────────────────
+               prev / active / next are all REAL cards keyed by module id, each
+               animated to its slot. Switching re-slots them, so the same card
+               physically slides from centre to edge (and vice-versa) — nothing
+               crossfades. Entering/exiting far cards slide in/out beyond the
+               edges. */
+            <AnimatePresence initial={false}>
+              {([[prevId, -1], [activeId, 0], [nextId, 1]] as Array<[ModuleId | null, -1 | 0 | 1]>)
+                .filter((e): e is [ModuleId, -1 | 0 | 1] => !!e[0] && stageW > 0)
+                .map(([id, role]) => {
+                  const m = MODULES.find(x => x.id === id)!;
+                  // Geometry must be REM-aware: the card's max-w-5xl/7xl are 64/80rem, and the
+                  // root font-size is not always 16px (e.g. browser font settings) — hard-coding
+                  // 1024/1280 once parked the slivers just past the screen edge.
+                  const remPx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+                  const pad   = stageW >= 40 * remPx ? 1.5 * remPx : 0.75 * remPx; // px-3 / sm:px-6
+                  const cardW = Math.min(stageW - pad * 2, (cardExpanded ? 80 : 64) * remPx);
+                  const peekPx  = peekFor(stageW);
+                  const parkedX = stageW / 2 + cardW / 2 - peekPx;          // sliver visible at the edge
+                  // While the main card is a PREVIEW it sits slightly SMALLER (0.94) so the
+                  // neighbours' slivers + badges are always clear of it at any window width.
+                  // ACTIVATING expands it to full size (the slight expansion) while the
+                  // neighbours ease fully out of frame, badges riding along.
+                  const slotX = role * (engaged ? parkedX + peekPx + 90 : parkedX);
+                  const isActiveCard = role === 0;
+                  return (
+                    <motion.div
+                      key={id}
+                      className="absolute inset-0 flex items-center justify-center px-3 sm:px-6 py-14"
+                      style={{ zIndex: isActiveCard ? 10 : 0 }}
+                      initial={{ x: slotX + role * cardW * 0.9 }}          // far cards enter from beyond the edge
+                      animate={{ x: slotX, scale: isActiveCard ? (engaged ? 1 : 0.94) : 1 }}
+                      exit={{ x: slotX * 1.9 || (stageW / 2 + cardW), opacity: 0.9 }} // pushed further outward
+                      transition={ROW_SPRING}
+                    >
+                      <div className={`relative w-full ${cardExpanded ? "max-w-7xl" : "max-w-5xl"} h-full max-h-[820px] ${isActiveCard ? "" : "pointer-events-none"}`}>
+                        {/* purple aura — a diffuse RIM glow hugging the active card's edges (where
+                            the shadow sits), never visible through the card. Flares on activation,
+                            dims to a subtle-but-noticeable hold. box-shadow renders OUTSIDE only. */}
+                        {isActiveCard && (
+                          <motion.div
+                            className="pointer-events-none absolute inset-0 -z-10 rounded-3xl"
+                            initial={false}
+                            animate={engaged ? { opacity: [0, 1, 0.4] } : { opacity: 0 }}
+                            transition={engaged ? { duration: 3.2, times: [0, 0.14, 1], ease: "easeOut" } : { duration: 0.3 }}
+                            style={{ boxShadow: "0 0 26px 2px hsl(262 80% 64% / 0.55), 0 0 90px 18px hsl(262 78% 60% / 0.3), 0 0 200px 46px hsl(262 75% 58% / 0.16)" }}
+                          />
+                        )}
+                        {m.bare
+                          ? <div className="absolute inset-0 rounded-3xl bg-background/80 backdrop-blur-2xl border border-white/[0.08] shadow-[0_24px_80px_rgba(0,0,0,0.6)]" />
+                          : <CardSlotsRoot fill={m.fill} expanded={cardExpanded}>
+                              {m.fill
+                                ? <m.Component />
+                                : <CenterScroll><m.Component /></CenterScroll>}
+                            </CardSlotsRoot>}
+                        {isActiveCard ? (
+                          /* preview mode — the active card is inert until clicked */
+                          !engaged && (
+                            <button
+                              aria-label={`Activate ${m.label}`}
+                              onClick={() => setEngaged(true)}
+                              className="pointer-events-auto absolute inset-0 z-40 rounded-3xl cursor-pointer bg-transparent"
+                            />
+                          )
+                        ) : (
+                          /* parked neighbour — click anywhere on its sliver to slide to it;
+                             the badge rides the card's inner edge, so it travels WITH the card */
+                          <button
+                            aria-label={`Go to ${m.label}`}
+                            title={m.label}
+                            onClick={() => handleSetActiveId(id)}
+                            className="group pointer-events-auto absolute inset-0 z-40 rounded-3xl cursor-pointer bg-transparent"
+                          >
+                            <span
+                              className={`absolute top-1/2 -translate-y-1/2 ${role === -1 ? "right-0 translate-x-1/2" : "left-0 -translate-x-1/2"} flex h-12 w-12 items-center justify-center rounded-full border border-white/15 bg-background/90 shadow-[0_8px_28px_rgba(0,0,0,0.55)] backdrop-blur-xl opacity-80 transition-opacity duration-300 group-hover:opacity-100`}
+                            >
+                              <m.Icon className="h-5 w-5 text-white/75" />
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    </motion.div>
+                  );
+                })}
+            </AnimatePresence>
+          )}
         </div>
       </main>
 

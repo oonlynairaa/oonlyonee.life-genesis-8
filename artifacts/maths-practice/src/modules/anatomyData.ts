@@ -37,6 +37,9 @@ export const BODY: BodySpec = {
       S(223,602,12,18,18,1.2), S(222,630,13,21,22,1.55), S(221,662,11,20,22,1.65), S(220,705,9,16,17,1.45), S(219,752,6,12,13,1.2), S(218,788,5,10,10,1.05), S(218,804,4,9,9) ] },
     { id: "foot", muscleIds: ["calves"], mirror: true, radial: 12, subdiv: 3, sections: [
       S(218,804,4,9,9), S(218,822,11,10,12,1.1), S(218,840,19,11,11,1.1), S(218,854,24,11,8), S(218,860,26,9,6) ] },
+    // trapezius slope — the neck→shoulder ridge the silhouette was missing
+    { id: "trap", muscleIds: ["back"], mirror: true, radial: 10, subdiv: 3, sections: [
+      S(212,150,6,8,10,1.15), S(226,157,8,10,12,1.3), S(242,165,6,9,11,1.2), S(253,171,4,7,9) ] },
   ],
   patches: [
     { id: "pecR", muscle: "chest", dense: true, outline: [[204,186],[232,184],[252,194],[258,212],[252,232],[234,244],[210,246],[204,240],[204,210]] },
@@ -68,6 +71,15 @@ export const BODY: BodySpec = {
     { id: "calfL", muscle: "calves", dense: true, outline: [[174,624],[162,648],[164,690],[174,722],[182,706],[183,660],[179,636]] },
     { id: "tibialisR", muscle: "calves", outline: [[210,642],[218,690],[216,748],[208,728],[206,680]] },
     { id: "tibialisL", muscle: "calves", outline: [[190,642],[182,690],[184,748],[192,728],[194,680]] },
+    // ── added regions — traps, neck detail, kneecaps, inner thigh ──
+    { id: "trapR", muscle: "back", outline: [[210,150],[230,158],[250,168],[254,178],[228,170],[208,159]] },
+    { id: "trapL", muscle: "back", outline: [[190,150],[170,158],[150,168],[146,178],[172,170],[192,159]] },
+    { id: "scmR", muscle: "neck", outline: [[204,126],[212,142],[216,156],[208,160],[202,144]] },
+    { id: "scmL", muscle: "neck", outline: [[196,126],[188,142],[184,156],[192,160],[198,144]] },
+    { id: "patellaR", muscle: "quads", outline: [[224,590],[232,598],[231,612],[221,616],[215,604],[218,594]] },
+    { id: "patellaL", muscle: "quads", outline: [[176,590],[168,598],[169,612],[179,616],[185,604],[182,594]] },
+    { id: "adductorR", muscle: "quads", outline: [[212,416],[221,462],[217,536],[209,516],[206,458]] },
+    { id: "adductorL", muscle: "quads", outline: [[188,416],[179,462],[183,536],[191,516],[194,458]] },
   ],
   seams: [
     [[200,254],[200,380]], [[180,278],[220,278]], [[179,306],[221,306]], [[178,334],[222,334]], [[184,360],[216,360]],
@@ -76,21 +88,21 @@ export const BODY: BodySpec = {
   ],
 };
 
-// ── Muscle metadata (sidebar order + label anchor points) ─────────────────────
-export const MUSCLES: { id: MuscleId; label: string; lx?: number; ly?: number }[] = [
-  { id: "neck",       label: "Neck",       lx: 200, ly: 158 },
-  { id: "shoulders",  label: "Shoulders",  lx: 264, ly: 196 },
-  { id: "chest",      label: "Chest",      lx: 226, ly: 214 },
-  { id: "back",       label: "Back",       lx: 255, ly: 252 },
-  { id: "abs",        label: "Abs",        lx: 200, ly: 320 },
-  { id: "obliques",   label: "Obliques",   lx: 238, ly: 312 },
-  { id: "biceps",     label: "Biceps",     lx: 266, ly: 256 },
-  { id: "triceps",    label: "Triceps",    lx: 282, ly: 250 },
-  { id: "forearms",   label: "Forearms",   lx: 290, ly: 352 },
-  { id: "glutes",     label: "Glutes",     lx: 248, ly: 425 },
-  { id: "quads",      label: "Quads",      lx: 226, ly: 500 },
-  { id: "hamstrings", label: "Hamstrings", lx: 250, ly: 500 },
-  { id: "calves",     label: "Calves",     lx: 226, ly: 682 },
+// ── Muscle metadata (sidebar order + label anchors + info-panel blurbs) ───────
+export const MUSCLES: { id: MuscleId; label: string; lx?: number; ly?: number; blurb?: string }[] = [
+  { id: "neck",       label: "Neck",       lx: 200, ly: 158, blurb: "Sternocleidomastoid & deep flexors — head posture and stability. Trained with isometric holds and controlled bridges." },
+  { id: "shoulders",  label: "Shoulders",  lx: 264, ly: 196, blurb: "Deltoids (anterior · lateral · posterior) — every press and raise. Overhead press, lateral raise, face pull." },
+  { id: "chest",      label: "Chest",      lx: 226, ly: 214, blurb: "Pectoralis major — pressing and adduction. Bench press, dips, fly variations." },
+  { id: "back",       label: "Back",       lx: 255, ly: 252, blurb: "Trapezius & latissimus dorsi — pulling, posture, carry strength. Rows, pull-ups, deadlifts." },
+  { id: "abs",        label: "Abs",        lx: 200, ly: 320, blurb: "Rectus abdominis — trunk flexion and bracing. Planks, hanging leg raises, ab wheel." },
+  { id: "obliques",   label: "Obliques",   lx: 238, ly: 312, blurb: "Internal & external obliques + serratus — rotation and anti-rotation. Twists, side planks, suitcase carries." },
+  { id: "biceps",     label: "Biceps",     lx: 266, ly: 256, blurb: "Biceps brachii — elbow flexion and supination. Curls, chin-ups, rows." },
+  { id: "triceps",    label: "Triceps",    lx: 282, ly: 250, blurb: "Triceps brachii — elbow extension, two-thirds of the upper arm. Pushdowns, skull crushers, dips." },
+  { id: "forearms",   label: "Forearms",   lx: 290, ly: 352, blurb: "Flexors, extensors & brachioradialis — grip. Farmer carries, wrist work, dead hangs." },
+  { id: "glutes",     label: "Glutes",     lx: 248, ly: 425, blurb: "Gluteus maximus & medius — hip extension and drive. Squats, hip thrusts, lunges." },
+  { id: "quads",      label: "Quads",      lx: 226, ly: 500, blurb: "Quadriceps femoris + adductors — knee extension. Squats, leg press, split squats." },
+  { id: "hamstrings", label: "Hamstrings", lx: 250, ly: 500, blurb: "Hamstrings — hip hinge and knee flexion. Romanian deadlifts, Nordic curls, leg curls." },
+  { id: "calves",     label: "Calves",     lx: 226, ly: 682, blurb: "Gastrocnemius, soleus & tibialis — ankle drive and spring. Calf raises, tib raises, jump rope." },
 ];
 
 // ── Sidebar icons (anatomical line glyphs, currentColor) ──────────────────────
