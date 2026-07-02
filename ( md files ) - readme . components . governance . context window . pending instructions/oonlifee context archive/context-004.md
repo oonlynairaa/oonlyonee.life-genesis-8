@@ -5,8 +5,11 @@
 > the single-caret system, and the scrub-bar dev tooling. Written 2026-07-01.
 
 Everything below is about `artifacts/maths-practice`. Run + git basics are in [context-003.md](context-003.md)
-(unchanged: `pnpm exec vite --config vite.config.ts`, PORT 5000; v6 is the latest pushed
-snapshot; lots is uncommitted). The dev server stops on session turnover — restart it.
+(unchanged: `pnpm exec vite --config vite.config.ts`, PORT 5000). **v7 is now the latest pushed
+snapshot** — each version is its own PRIVATE GitHub repo `oonlynairaa/oonlyonee.life-vN` added as
+git remote `vN`; push the branch to `vN/main` (e.g. `git push v7 local-dev-rework:main`). Repos are
+created via the GitHub API using the token from git's credential manager (`gh` is NOT installed).
+Next version = v8. The dev server stops on session turnover — restart it.
 
 ## The one caret system (app-wide)
 - **`src/components/DefaultCaret.tsx`** — THE caret: a purple (`bg-primary`) rounded bar
@@ -121,6 +124,15 @@ wink = animated blink (dot→comma→HOLD→flatten→dot); caret BACK-SPACES bo
 edge, seamless handoff); caret breathing works (memo fix); line-1 typing caret lowered.
 Possible NEXT (not requested): the box narrowing means the smiley `)` overflows the box — if it ever looks
 off-centre during fp3–7, revisit. Confirm everything at the user's full-size viewport.
+
+## Consistency pass (post-v7)
+- Removed dead code: the old `FACES`/`FaceGlyph` character-swap face, `PurpleWord`'s unused `pop` branch.
+- Baked the `__DBG` live-tuning hook out of `MorphFace` — geometry is plain constants now (MX 20, AX 3.7,
+  AY 22, CT 6/CB 23, DD 0.5, EYE_R 1.4); shared `COLLAPSE` tween const.
+- `MonoType`'s trailing caret is now the app-wide `DefaultCaret` (was a white blinking bar — the last
+  non-DefaultCaret in the app; this also fixed the long-standing `steps(1)` TS error).
+- The finale stage wrapper is a plain `div` (stationary by design).
+- `App.tsx`: extracted `ToggleRow` — the one Settings switch style (used by Wide card + Developer mode).
 
 ## Files touched
 `src/modules/ModuleIntro.tsx` (finale, clock, ScrubBar, MorphFace), `src/components/DefaultCaret.tsx`,

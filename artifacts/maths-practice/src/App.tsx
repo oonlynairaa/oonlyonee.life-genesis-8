@@ -249,6 +249,25 @@ function SettingsRSVPSection({ rowClass, selectClass }: { rowClass: string; sele
 
 // ─── Settings Panel ──────────────────────────────────────────────────────────
 
+// A labelled row with the standard toggle switch — the one switch style used in Settings.
+function ToggleRow({ label, hint, checked, onToggle }: { label: string; hint: string; checked: boolean; onToggle: () => void }) {
+  return (
+    <div className="flex items-center justify-between py-2.5 px-3 rounded-lg opacity-70 hover:opacity-100 transition-opacity">
+      <div className="flex flex-col">
+        <span className="text-xs font-semibold font-mono text-muted-foreground">{label}</span>
+        <span className="text-[10px] text-muted-foreground/50">{hint}</span>
+      </div>
+      <button
+        onClick={onToggle}
+        role="switch" aria-checked={checked} aria-label={label}
+        className={`relative w-10 h-5 rounded-full flex-shrink-0 transition-colors duration-200 ${checked ? "bg-primary" : "bg-secondary"}`}
+      >
+        <span className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow-sm transition-transform duration-200 ${checked ? "translate-x-5" : ""}`} />
+      </button>
+    </div>
+  );
+}
+
 function SettingsPanel({
   onClose,
   navPosition, setNavPosition,
@@ -347,19 +366,7 @@ function SettingsPanel({
         {/* Sheet-specific — widen the floating card */}
         {activeModuleId === "sheet" && (
           <>
-            <div className="flex items-center justify-between py-2.5 px-3 rounded-lg opacity-70 hover:opacity-100 transition-opacity">
-              <div className="flex flex-col">
-                <span className="text-xs font-semibold font-mono text-muted-foreground">Wide card</span>
-                <span className="text-[10px] text-muted-foreground/50">Extend the card horizontally</span>
-              </div>
-              <button
-                onClick={() => setCardExpanded(!cardExpanded)}
-                role="switch" aria-checked={cardExpanded} aria-label="Wide card"
-                className={`relative w-10 h-5 rounded-full flex-shrink-0 transition-colors duration-200 ${cardExpanded ? "bg-primary" : "bg-secondary"}`}
-              >
-                <span className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow-sm transition-transform duration-200 ${cardExpanded ? "translate-x-5" : ""}`} />
-              </button>
-            </div>
+            <ToggleRow label="Wide card" hint="Extend the card horizontally" checked={cardExpanded} onToggle={() => setCardExpanded(!cardExpanded)} />
             <div className="border-t border-border/40 my-1" />
           </>
         )}
@@ -392,19 +399,7 @@ function SettingsPanel({
         <div className="border-t border-border/40 my-1" />
 
         {/* Developer mode — reveals dev-only affordances (e.g. the intro scrub bar) */}
-        <div className="flex items-center justify-between py-2.5 px-3 rounded-lg opacity-70 hover:opacity-100 transition-opacity">
-          <div className="flex flex-col">
-            <span className="text-xs font-semibold font-mono text-muted-foreground">Developer mode</span>
-            <span className="text-[10px] text-muted-foreground/50">Show dev tools like the intro scrub bar</span>
-          </div>
-          <button
-            onClick={toggleDevMode}
-            role="switch" aria-checked={devMode} aria-label="Developer mode"
-            className={`relative w-10 h-5 rounded-full flex-shrink-0 transition-colors duration-200 ${devMode ? "bg-primary" : "bg-secondary"}`}
-          >
-            <span className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow-sm transition-transform duration-200 ${devMode ? "translate-x-5" : ""}`} />
-          </button>
-        </div>
+        <ToggleRow label="Developer mode" hint="Show dev tools like the intro scrub bar" checked={devMode} onToggle={toggleDevMode} />
 
         <div className="border-t border-border/40 my-1" />
         <SettingsRSVPSection rowClass={rowClass} selectClass={selectClass} />

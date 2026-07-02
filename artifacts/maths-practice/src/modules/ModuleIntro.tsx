@@ -33,21 +33,19 @@ const STEPS: Step[] = [
   { text: "with love — the chosen one.",          kind: "finale",     enter: 1400, hold: 0    },
 ];
 
-// ── word that warms grey → purple after a delay (used once on "lonely" and "chosen") ──
-function PurpleWord({ children, delay, pop }: { children: string; delay: number; pop?: boolean }) {
+// ── word that warms grey → purple after a delay (used once, on "lonely") ──
+function PurpleWord({ children, delay }: { children: string; delay: number }) {
   return (
     <motion.span
       className="inline-block"
-      initial={{ color: "rgba(255,255,255,0.72)", textShadow: "0 0 0px rgba(160,120,255,0)", scale: 1 }}
+      initial={{ color: "rgba(255,255,255,0.72)", textShadow: "0 0 0px rgba(160,120,255,0)" }}
       animate={{
         color: PURPLE,
-        textShadow: ["0 0 0px rgba(160,120,255,0)", "0 0 24px rgba(160,120,255,0.45)", `0 0 ${pop ? 8 : 12}px rgba(160,120,255,${pop ? 0.3 : 0.26})`],
-        scale: pop ? [1, 1.06, 1] : 1,
+        textShadow: ["0 0 0px rgba(160,120,255,0)", "0 0 24px rgba(160,120,255,0.45)", "0 0 12px rgba(160,120,255,0.26)"],
       }}
       transition={{
         color: { delay, duration: 0.7, ease: "easeOut" },
         textShadow: { delay, duration: 0.9, ease: "easeOut" },
-        scale: pop ? { delay, type: "spring", stiffness: 260, damping: 30 } : { duration: 0 },
       }}
     >
       {children}
@@ -92,7 +90,8 @@ function MonoType({ text }: { text: string }) {
           {c === " " ? " " : c}
         </motion.span>
       ))}
-      <motion.span className="inline-block w-[2px] h-[1.05em] bg-white/40 ml-1" animate={{ opacity: [1, 0, 1] }} transition={{ duration: 0.95, repeat: Infinity, ease: "steps(1)" }} />
+      {/* the app-wide DefaultCaret — the ONLY caret style used anywhere */}
+      <DefaultCaret height="1.05em" className="ml-1" />
     </motion.div>
   );
 }
@@ -114,24 +113,8 @@ function BlockRise({ children, className, stiffness = 140, damping = 22 }: { chi
 }
 
 // ── the sign-off → winking smiley → it collapses into an ellipsis + a caret → RSVP ──
-//
-// The face is two independent glyphs — an EYE (":" or ";") and a MOUTH (")" or "|")
-// — so each transition morphs a single character. The smiley first rotates while
-// STAYING a smiley, then only the eye winks into a semicolon. Once it un-rotates it
-// flattens to ":|", whose colon then rolls over to the fullstop to finish an ellipsis
-// ("the chosen one...") while the flat "|" mouth becomes a breathing text caret. The
-// caret erases everything, and an RSVP reader fades in — "Alright then. lets begin".
-type Face = { eye: string; mouth: string; rot: number };
-const FACES: Record<number, Face> = {
-  3: { eye: ":", mouth: ")", rot: 0  }, // smiley slides in, upright
-  4: { eye: ":", mouth: ")", rot: 90 }, // rotates 90° CW — still a smiley
-  5: { eye: ";", mouth: ")", rot: 90 }, // eye : → ; — the wink, still rotated
-  6: { eye: ":", mouth: ")", rot: 0  }, // un-winks + un-rotates → smiley again
-  7: { eye: ":", mouth: "|", rot: 0  }, // mouth ) → | — flat face (the last face)
-};
-
-// finale-phase thresholds (ms from Finale mount). fp 0–2 are the opening typewriter
-// (self-driven below); the caret must still be showing when it hands off at fp 3.
+// The face is ONE continuous SVG (`MorphFace` below); these are its phase thresholds
+// (ms from Finale mount). fp 0–2 are the opening typewriter (self-driven below).
 const FT = [
   0,     // 0  caret fades in, types "with love <3"
   2600,  // 1  backspaces the heart, types the comma
@@ -204,7 +187,7 @@ function computeTyped(t: number) {
   return { cells1: c1, cells2: c2, onLine2, done: true };
 }
 
-// ── DEV scrub controls (temporary — remove before shipping) ──────────────────
+// ── DEV scrub controls — shown only when Developer mode (Settings) is on ─────
 const CLOCK = { t: 0, playing: true, max: 40000, min: 0 };
 function ScrubBar({ t, playing, min, max, onSet, onPlay }: { t: number; playing: boolean; min: number; max: number; onSet: (v: number) => void; onPlay: (p: boolean) => void }) {
   const btn = "px-2 py-1 rounded hover:bg-white/10 transition-colors";
@@ -232,8 +215,9 @@ function Finale({ t }: { t: number }) {
   const typing  = fp <= 2;                             // the opening belongs to the typewriter
   const line2On = typed.onLine2 || fp >= 3;            // line 2 exists once we've "entered"
   const wipe2   = fp >= 11 ? 1 : (fp === 10 ? del2 : 0); // line 2 clip fraction
-  const wipe1   = fp >= 12 ? 1 : (fp === 11 ? del1 : 0);// line 1 clip fraction
-  // NOTE: the finale has no DOM caret — the face's own "|" (SVG) warms into the caret.
+  const wipe1   = fp >= 12 ? 1 : (fp === 11 ? del1 : 0); // line 1 clip fraction
+  // Carets: the face's own SVG "|" warms into the settled caret (fp 9); during the erase
+  // (fp 10–11) a WipeLine caret rides the clip edge and visibly backspaces each line.
 
   return (
     <div className="relative w-full h-full flex items-center justify-center">
@@ -250,8 +234,8 @@ function Finale({ t }: { t: number }) {
           </span>
         </WipeLine>
 
-        {/* line 2 — typed → "the chosen one." + the face→ellipsis tail. Erased first (fp 10):
-            the SVG face becomes a text "…" and the caret backspaces the whole line away. */}
+        {/* line 2 — typed → "the chosen one." + the face→ellipsis tail; erased first (fp 10),
+            caret backspaces it right-to-left */}
         {line2On && (
           <WipeLine wipe={wipe2} settle={fp <= 3} caret={fp === 10} caretRide={wipe2}>
             <span className="inline-flex items-center whitespace-pre">
@@ -296,28 +280,6 @@ function TypingCaret({ fadeIn }: { fadeIn?: boolean }) {
   return <span className="inline-flex items-baseline">{caret}</span>;
 }
 
-// A single face glyph in a fixed box so a swap crossfades in place (no reflow).
-// `wink`: the incoming char drifts down + stretches slightly, so : → ; reads as
-// the lower dot drooping into a comma-tail rather than a hard character swap.
-function FaceGlyph({ value, wink }: { value: string; wink?: boolean }) {
-  return (
-    <span className="relative inline-block w-[0.62em] h-[1.1em] align-middle">
-      <AnimatePresence initial={false}>
-        <motion.span
-          key={value}
-          className="absolute inset-0 flex items-center justify-center"
-          initial={wink ? { opacity: 0, y: -3, scaleY: 0.62 } : { opacity: 0, scale: 0.7 }}
-          animate={{ opacity: 1, y: 0, scaleY: 1, scale: 1 }}
-          exit={wink ? { opacity: 0, y: 3, scaleY: 0.62 } : { opacity: 0, scale: 0.7 }}
-          transition={{ duration: 0.32, ease: EASE }}
-        >
-          {value}
-        </motion.span>
-      </AnimatePresence>
-    </span>
-  );
-}
-
 // A line that clips away right-to-left (`wipe` 0→1) — an authentic backspace erase
 // that preserves the styled text. An optional caret rides exactly at the clip edge:
 // both the clip inset and the caret's left offset are the same fraction of the line's
@@ -351,6 +313,8 @@ function WipeLine({ wipe, caret, caretRide = 0, settle, children }: { wipe: numb
 const FACE_WHITE = "rgba(255,255,255,0.86)";
 const EYE_R = 1.4;                                 // = the typed period's true ink radius (~3px) — ALL
                                                    // dots (eyes, colon, ellipsis) are this one size
+// collapse tween — precise (no slow spring tail) so the dots land EXACTLY on the baseline
+const COLLAPSE = { duration: 0.42, ease: [0.22, 1, 0.36, 1] as const };
 // a filled circle as a 4-cubic path, so it can morph into a comma with matching commands
 function dotPath(cx: number, cy: number, r: number) {
   const k = r * 0.5523;
@@ -379,23 +343,19 @@ const MorphFace = memo(function MorphFace({ fp }: { fp: number }) {
   const gone = fp >= 9;                          // the colon rolls into the ellipsis; the "|" warms into the caret
   const isCaret = fp >= 9;
   const erasing = fp >= 10;                       // the DOM caret (WipeLine) rides the erase; hide the SVG "|"
-  // Constant-width box (viewBox 22) so the line NEVER changes width → no re-center jump at any
-  // phase, and almost no trailing space for the erase caret to travel. The smiley ")" (cx≈29)
-  // overflows to the right via overflow-visible — fine, it's at the end of the line.
-  const vbW = 22;
 
-  const D = (typeof window !== "undefined" && (window as any).__DBG) || {}; // DEV: live tuning
-  const MX = D.mx ?? 20;         // mouth / caret x — sits ~one space right of the colon (cx 12)
-  const AX = D.ax ?? 3.7;        // collapse: the MIDDLE ellipsis dot (midpoint between period and colon)
-  const AY = D.ay ?? 22;         // collapse: dot baseline cy (face is vertically centred on the text)
-  const CT = D.ct ?? 6, CB = D.cb ?? 23; // caret top / bottom cy — spans the text's cap-height → baseline
-  const DD = D.dd ?? 0.5;        // collapse: delay before the TOP dot drops (waits for the bottom to settle)
+  // Tuned geometry (viewBox units, measured against the rendered type — see context-004.md):
+  const MX = 20;         // mouth / caret x — ~one space right of the colon (cx 12)
+  const AX = 3.7;        // collapse: the MIDDLE ellipsis dot (midpoint between period and colon)
+  const AY = 22;         // collapse: dot baseline cy (level with the typed period's ink)
+  const CT = 6, CB = 23; // caret top / bottom cy — spans the text's cap-height → baseline
+  const DD = 0.5;        // collapse: delay before the TOP dot drops (waits for the bottom to settle)
 
   // The two eyes are permanent dots, ALWAYS radius EYE_R (= the period) so every dot matches.
-  // Collapse: the TOP dot (eyeA) just drops straight down (still at cx 12) → the RIGHT ellipsis dot;
-  // the BOTTOM dot (eyeB) slides left to the midpoint → the MIDDLE ellipsis dot. With the typed
-  // period they form period · mid · right — same-size, level, evenly spaced.
-  const eyeA = gone ? { cx: 12, cy: AY } : { cx: 12, cy: 11 };
+  // Collapse: the BOTTOM dot (eyeB) slides left to the midpoint FIRST → the MIDDLE ellipsis dot;
+  // then the TOP dot (eyeA) drops straight down (still at cx 12) → the RIGHT ellipsis dot. With
+  // the typed period they form period · mid · right — same-size, level, evenly spaced.
+  const eyeAY = gone ? AY : 11;
   // eyeB rest = a dot. The WINK (see keyframes below): the dot extends into a comma and HOLDS
   // briefly (so you read it as a comma / semicolon), then the comma flattens = the blink, then
   // it re-opens to a dot. dot → comma → (hold) → flat comma → dot.
@@ -409,9 +369,11 @@ const MorphFace = memo(function MorphFace({ fp }: { fp: number }) {
 
   // inline-flex + items-center + a box no taller than the text keeps the face vertically
   // centred on the line WITHOUT increasing line height (so "the chosen one." never drops);
-  // the svg overflows this 1em box symmetrically (overflow-visible), staying centred. The svg
-  // box aspect (1.35:1.266) MATCHES the viewBox (32:30) so there is no letterbox scaling —
-  // 1 viewBox unit renders at a consistent size in x and y (dots match the typed period).
+  // the svg overflows this 1em box symmetrically (overflow-visible), staying centred.
+  // CONSTANT-width box: the svg aspect (0.93 : 1.266) matches the viewBox (22 : 30), so there
+  // is no letterbox scaling (1 viewBox unit renders the same in x and y — dots match the typed
+  // period), and the line never changes width → no re-center jump at any phase. The smiley ")"
+  // (cx≈29) simply overflows to the right — fine, it's at the end of the line.
   return (
     <motion.span className="inline-flex items-center overflow-visible"
       // pivot the 90° rotation around the FACE's own centre (it's right-biased in the narrow box
@@ -420,14 +382,14 @@ const MorphFace = memo(function MorphFace({ fp }: { fp: number }) {
       initial={{ opacity: 0, x: 9, rotate: 0 }}
       animate={{ opacity: 1, x: 0, rotate: rot }}
       transition={spr}>
-      <svg viewBox={`0 0 ${vbW} 30`} preserveAspectRatio="xMinYMid meet" fill="none"
+      <svg viewBox="0 0 22 30" preserveAspectRatio="xMinYMid meet" fill="none"
         style={{ width: "0.93em", height: "1.266em", display: "block" }} className="overflow-visible">
         {/* collapse settles with a precise tween (no slow spring tail) so both dots land EXACTLY on
             the baseline. The TOP dot (eyeA) waits `DD` for the BOTTOM dot to reach the middle first. */}
-        <motion.ellipse animate={{ cx: eyeA.cx, cy: eyeA.cy, rx: EYE_R, ry: EYE_R }} transition={gone ? { duration: 0.42, ease: [0.22, 1, 0.36, 1], delay: DD } : spr} fill={FACE_WHITE} />
+        <motion.ellipse animate={{ cx: 12, cy: eyeAY, rx: EYE_R, ry: EYE_R }} transition={gone ? { ...COLLAPSE, delay: DD } : spr} fill={FACE_WHITE} />
         <motion.path
           animate={wink ? { d: eyeBWink, scaleX: [1, 1, 1, 0.32, 1] } : { d: eyeBRest, scaleX: 1 }}
-          transition={wink ? { duration: 0.8, times: [0, 0.25, 0.55, 0.82, 1], ease: "easeInOut" } : (gone ? { duration: 0.42, ease: [0.22, 1, 0.36, 1] } : spr)}
+          transition={wink ? { duration: 0.8, times: [0, 0.25, 0.55, 0.82, 1], ease: "easeInOut" } : (gone ? COLLAPSE : spr)}
           style={{ transformBox: "fill-box", transformOrigin: "center" }}
           fill={FACE_WHITE} />
         <motion.path
@@ -568,13 +530,11 @@ export function ModuleIntro() {
         transition={{ scaleX: { duration: 1.4, ease: EASE }, backgroundColor: { duration: 0.8 } }}
       />
 
-      {/* the line stage — one fixed optical centre; lines cross-dissolve here. Stationary
-          (the previous [0,6,0] float made the whole stage wobble vertically). */}
-      <motion.div
+      {/* the line stage — one fixed optical centre; lines cross-dissolve here. Deliberately
+          STATIONARY: an earlier repeating y-float made the whole stage wobble vertically. */}
+      <div
         className="relative z-10 grid place-items-center px-8 text-center"
         style={{ minHeight: "clamp(3.5rem,8vw,6rem)" }}
-        animate={{ y: 0 }}
-        transition={{ duration: 0 }}
       >
         <AnimatePresence>
           {step > 0 && (
@@ -588,7 +548,7 @@ export function ModuleIntro() {
             </motion.div>
           )}
         </AnimatePresence>
-      </motion.div>
+      </div>
 
       {devMode && createPortal(<ScrubBar t={t} playing={playing} min={CLOCK.min} max={CLOCK.max} onSet={seek} onPlay={play} />, document.body)}
     </div>
