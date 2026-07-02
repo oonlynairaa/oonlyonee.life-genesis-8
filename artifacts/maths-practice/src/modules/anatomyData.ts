@@ -10,33 +10,58 @@ export type MuscleId =
 export interface Section { x: number; y: number; z: number; rx: number; rz: number; fb?: number; }
 export interface Tube { id: string; muscleIds: MuscleId[]; mirror?: boolean; radial: number; subdiv: number; sections: Section[]; }
 export interface Patch { id: string; muscle: MuscleId; mirror?: boolean; dense?: boolean; outline: [number, number][]; }
-export interface BodySpec { tubes: Tube[]; patches: Patch[]; seams: [number, number][][]; }
+export interface BodySpec {
+  tubes: Tube[];
+  patches: Patch[];                 // front-facing detail overlays
+  backPatches: Patch[];             // rear-facing detail overlays (screen coords as seen from BEHIND)
+  seams: [number, number][][];
+}
 
 const S = (x: number, y: number, z: number, rx: number, rz: number, fb = 1): Section => ({ x, y, z, rx, rz, fb });
 
 export const BODY: BodySpec = {
   tubes: [
-    { id: "head", muscleIds: ["neck"], radial: 18, subdiv: 4, sections: [
-      S(200,40,0,15,17), S(200,58,8,29,31,1.1), S(200,80,14,37,39,1.15), S(200,95,16,38,40,1.15), S(200,118,14,33,35,1.1), S(200,136,10,23,25) ] },
-    { id: "neck", muscleIds: ["neck"], radial: 16, subdiv: 4, sections: [
-      S(200,136,10,22,23), S(200,146,9,21,22,1.1), S(200,152,8,22,22,1.15), S(200,162,6,26,24,1.2), S(200,170,2,34,26,1.15) ] },
+    // skull-shaped head: domed crown → wide temples → cheekbones → tapering
+    // jaw → chin, with a forward brow/face plane (z) — not an egg
+    // skull profile: rounded occiput behind (back ≈ −27), face plane forward,
+    // the jaw and chin stepping ahead of the neck line
+    { id: "head", muscleIds: ["neck"], radial: 14, subdiv: 1, sections: [
+      S(200,38,2,12,13), S(200,52,4,28,26,1.1), S(200,70,6,36,32,1.15), S(200,90,6,37,33,1.15),
+      S(200,106,8,33,28,1.1), S(200,120,10,26,22,1.05), S(200,132,12,18,16), S(200,140,10,12,12) ] },
+    { id: "neck", muscleIds: ["neck"], radial: 14, subdiv: 3, sections: [
+      S(200,138,2,15,13), S(200,148,1,15,13,1.1), S(200,156,0,17,14,1.15), S(200,164,0,24,20,1.2), S(200,170,1,32,26,1.15) ] },
+    // heroic side profile: the chest projects forward over a flat upper back
+    // (front ≈ +41 at the pec line), the waist tucks, and the column reads as
+    // an S-curve — z is the ring's CENTRE, rz its fore-aft radius
     { id: "torso", muscleIds: ["chest","back","abs","obliques","shoulders"], radial: 20, subdiv: 5, sections: [
-      S(200,170,0,54,27,1.15), S(200,178,30,58,31,1.4), S(200,200,34,64,35,1.6), S(200,228,32,62,35,1.55), S(200,252,30,56,33,1.45),
-      S(200,285,26,50,31,1.45), S(200,315,24,47,29,1.4), S(200,332,24,47,28,1.35), S(200,360,20,49,28,1.25), S(200,398,16,54,29,1.15) ] },
+      S(200,170,2,56,31,1.15), S(200,182,6,60,34,1.4), S(200,205,8,66,37,1.6), S(200,230,6,62,35,1.55), S(200,255,4,55,31,1.45),
+      S(200,285,2,49,27,1.45), S(200,315,0,45,24,1.4), S(200,335,0,45,24,1.35), S(200,360,1,48,25,1.25), S(200,398,0,53,27,1.15) ] },
+    // glutes curve BACKWARD (centre drifts to −4) — a real posterior chain
     { id: "pelvis", muscleIds: ["glutes","obliques","abs"], radial: 18, subdiv: 4, sections: [
-      S(200,398,16,54,29,1.15), S(200,410,14,56,30,1.2), S(200,428,11,55,30,1.2), S(200,450,7,50,28,1.1), S(200,470,3,45,26) ] },
+      S(200,398,0,53,27,1.15), S(200,410,-3,55,30,1.2), S(200,428,-5,54,30,1.2), S(200,450,-4,49,26,1.1), S(200,470,-3,44,23) ] },
+    // shoulder cap eases in over two sections — a rounded deltoid dome, never a
+    // squared shelf against the torso
     { id: "upperArm", muscleIds: ["shoulders","biceps","triceps"], mirror: true, radial: 16, subdiv: 5, sections: [
-      S(250,170,0,26,25,1.4), S(258,188,1,24,24,1.5), S(266,222,0,21,21,1.6), S(272,262,-2,18,18,1.5), S(276,288,-3,16,16,1.3), S(278,304,-4,14,14,1.15) ] },
+      S(247,163,1,15,15,1.2), S(252,174,1,24,23,1.45), S(258,188,1,24,24,1.5), S(266,222,0,21,21,1.6), S(272,262,-2,18,18,1.5), S(276,288,-3,16,16,1.3), S(278,304,-4,14,14,1.15) ] },
     { id: "forearm", muscleIds: ["forearms"], mirror: true, radial: 16, subdiv: 4, sections: [
       S(278,304,-4,14,14,1.15), S(283,326,-3,17,17,1.45), S(287,352,-2,15,15,1.4), S(291,380,-2,12,12,1.25), S(294,398,-2,10,10,1.1), S(296,410,-2,9,9) ] },
+    // a real hand: broad flat palm, then the finger mass tapering long — not a nub
     { id: "hand", muscleIds: ["forearms"], mirror: true, radial: 12, subdiv: 3, sections: [
-      S(296,410,-2,9,9), S(298,426,0,12,8,1.1), S(300,446,1,13,7,1.1), S(301,463,2,10,5), S(302,472,2,6,4) ] },
+      S(296,408,-2,9,9), S(298,420,-1,12,7,1.15), S(300,438,0,13,6,1.2), S(301,456,1,12,5,1.15), S(302,470,1,9,4), S(303,480,2,5,3) ] },
+    // tapered lead-in (tucked inside the pelvis) rounds the thigh's top —
+    // highlighting the quads must never read as a square-topped block.
+    // Profile: quads sweep forward, hamstrings hang back off the glute line
     { id: "thigh", muscleIds: ["quads","hamstrings","glutes"], mirror: true, radial: 18, subdiv: 5, sections: [
-      S(230,402,6,35,32,1.3), S(228,440,9,33,31,1.55), S(226,485,11,30,29,1.65), S(225,530,12,27,26,1.6), S(224,568,12,22,22,1.45), S(223,602,12,18,18,1.2) ] },
+      S(230,392,0,24,24,1.05), S(230,402,-1,35,31,1.3), S(228,440,2,33,29,1.55), S(226,485,5,30,26,1.65), S(225,530,6,27,23,1.6), S(224,568,6,22,19,1.45), S(223,602,6,18,15,1.2) ] },
+    // calf bellies bulge BEHIND the shin line, tapering into the ankle
     { id: "shank", muscleIds: ["calves"], mirror: true, radial: 16, subdiv: 5, sections: [
-      S(223,602,12,18,18,1.2), S(222,630,13,21,22,1.55), S(221,662,11,20,22,1.65), S(220,705,9,16,17,1.45), S(219,752,6,12,13,1.2), S(218,788,5,10,10,1.05), S(218,804,4,9,9) ] },
+      S(223,602,6,18,15,1.2), S(222,630,-1,21,20,1.55), S(221,662,-2,20,20,1.65), S(220,705,0,16,15,1.45), S(219,752,2,12,11,1.2), S(218,788,2,10,9,1.05), S(218,804,2,9,8) ] },
+    // a real foot, FLAT on the ground: heel behind the ankle, instep arching
+    // down, then the sole rides one level line (y 854→862) out to the toes at
+    // z≈+56. The idle bob plantar-flexes it via the loft's foot-flex (pointed
+    // when elevated, flat when grounded).
     { id: "foot", muscleIds: ["calves"], mirror: true, radial: 12, subdiv: 3, sections: [
-      S(218,804,4,9,9), S(218,822,11,10,12,1.1), S(218,840,19,11,11,1.1), S(218,854,24,11,8), S(218,860,26,9,6) ] },
+      S(218,806,0,10,12), S(218,824,5,12,14,1.1), S(218,842,14,12,13,1.15), S(218,854,27,12,11,1.1), S(219,860,40,11,7), S(219,862,52,10,4) ] },
     // trapezius slope — the neck→shoulder ridge the silhouette was missing
     { id: "trap", muscleIds: ["back"], mirror: true, radial: 10, subdiv: 3, sections: [
       S(212,150,6,8,10,1.15), S(226,157,8,10,12,1.3), S(242,165,6,9,11,1.2), S(253,171,4,7,9) ] },
@@ -44,9 +69,9 @@ export const BODY: BodySpec = {
   patches: [
     { id: "pecR", muscle: "chest", dense: true, outline: [[204,186],[232,184],[252,194],[258,212],[252,232],[234,244],[210,246],[204,240],[204,210]] },
     { id: "pecL", muscle: "chest", dense: true, outline: [[196,186],[168,184],[148,194],[142,212],[148,232],[166,244],[190,246],[196,240],[196,210]] },
-    { id: "deltoidR", muscle: "shoulders", dense: true, outline: [[246,170],[266,176],[278,196],[278,220],[266,228],[252,216],[246,194]] },
-    { id: "deltoidL", muscle: "shoulders", dense: true, outline: [[154,170],[134,176],[122,196],[122,220],[134,228],[148,216],[154,194]] },
-    { id: "absBlock", muscle: "abs", dense: true, outline: [[180,254],[220,254],[224,300],[222,344],[214,372],[200,380],[186,372],[178,344],[176,300]] },
+    { id: "deltoidR", muscle: "shoulders", dense: true, outline: [[247,171],[262,175],[272,184],[277,198],[276,213],[269,224],[258,222],[249,208],[245,188]] },
+    { id: "deltoidL", muscle: "shoulders", dense: true, outline: [[153,171],[138,175],[128,184],[123,198],[124,213],[131,224],[142,222],[151,208],[155,188]] },
+    { id: "absBlock", muscle: "abs", dense: true, outline: [[184,252],[216,252],[223,258],[225,300],[223,344],[214,372],[200,380],[186,372],[177,344],[175,300],[177,258]] },
     { id: "obliqueR", muscle: "obliques", dense: true, outline: [[224,260],[248,272],[252,304],[246,340],[232,366],[224,360],[222,316],[223,282]] },
     { id: "obliqueL", muscle: "obliques", dense: true, outline: [[176,260],[152,272],[148,304],[154,340],[168,366],[176,360],[178,316],[177,282]] },
     { id: "serratusR", muscle: "obliques", dense: true, outline: [[230,232],[248,240],[250,256],[240,260],[230,250],[226,240]] },
@@ -59,10 +84,12 @@ export const BODY: BodySpec = {
     { id: "tricepsL", muscle: "triceps", outline: [[124,212],[114,232],[116,266],[124,288],[128,260],[126,232]] },
     { id: "forearmR", muscle: "forearms", dense: true, outline: [[280,312],[294,328],[297,358],[291,386],[284,362],[280,336]] },
     { id: "forearmL", muscle: "forearms", dense: true, outline: [[120,312],[106,328],[103,358],[109,386],[116,362],[120,336]] },
-    { id: "rectusFemorisR", muscle: "quads", dense: true, outline: [[228,420],[240,440],[238,500],[230,560],[222,588],[216,560],[218,500],[222,448]] },
-    { id: "rectusFemorisL", muscle: "quads", dense: true, outline: [[172,420],[160,440],[162,500],[170,560],[178,588],[184,560],[182,500],[178,448]] },
-    { id: "vastusMedR", muscle: "quads", dense: true, outline: [[214,520],[226,540],[224,575],[214,592],[208,575],[209,545]] },
-    { id: "vastusMedL", muscle: "quads", dense: true, outline: [[186,520],[174,540],[176,575],[186,592],[192,575],[191,545]] },
+    // quads — smooth tapered spindles (dense vertex runs, no long straight
+    // edges meeting at squared corners)
+    { id: "rectusFemorisR", muscle: "quads", dense: true, outline: [[227,422],[235,431],[240,449],[241,477],[239,510],[234,548],[227,580],[221,585],[217,556],[216,517],[218,472],[221,440]] },
+    { id: "rectusFemorisL", muscle: "quads", dense: true, outline: [[173,422],[165,431],[160,449],[159,477],[161,510],[166,548],[173,580],[179,585],[183,556],[184,517],[182,472],[179,440]] },
+    { id: "vastusMedR", muscle: "quads", dense: true, outline: [[215,522],[222,535],[225,553],[223,572],[216,589],[210,578],[207,558],[209,538]] },
+    { id: "vastusMedL", muscle: "quads", dense: true, outline: [[185,522],[178,535],[175,553],[177,572],[184,589],[190,578],[193,558],[191,538]] },
     { id: "hamstringEdgeR", muscle: "hamstrings", outline: [[246,438],[252,500],[244,565],[238,558],[244,495]] },
     { id: "hamstringEdgeL", muscle: "hamstrings", outline: [[154,438],[148,500],[156,565],[162,558],[156,495]] },
     { id: "gluteEdgeR", muscle: "glutes", outline: [[244,404],[254,418],[252,442],[240,440],[238,418]] },
@@ -78,8 +105,23 @@ export const BODY: BodySpec = {
     { id: "scmL", muscle: "neck", outline: [[196,126],[188,142],[184,156],[192,160],[198,144]] },
     { id: "patellaR", muscle: "quads", outline: [[224,590],[232,598],[231,612],[221,616],[215,604],[218,594]] },
     { id: "patellaL", muscle: "quads", outline: [[176,590],[168,598],[169,612],[179,616],[185,604],[182,594]] },
-    { id: "adductorR", muscle: "quads", outline: [[212,416],[221,462],[217,536],[209,516],[206,458]] },
-    { id: "adductorL", muscle: "quads", outline: [[188,416],[179,462],[183,536],[191,516],[194,458]] },
+    { id: "adductorR", muscle: "quads", outline: [[211,420],[217,447],[220,485],[217,527],[211,521],[207,485],[207,449]] },
+    { id: "adductorL", muscle: "quads", outline: [[189,420],[183,447],[180,485],[183,527],[189,521],[193,485],[193,449]] },
+  ],
+  // rear detail — drawn as seen from BEHIND (the turntable's own projection at
+  // 180° mirrors x, so these are authored directly in back-view screen space):
+  // trapezius diamond, lats, erector columns, rear delts, triceps, glutes,
+  // hamstring and calf heads — the intermuscular map the back was missing
+  backPatches: [
+    { id: "trapsBack", muscle: "back", dense: true, outline: [[200,150],[213,161],[221,186],[213,226],[200,254],[187,226],[179,186],[187,161]] },
+    { id: "latBack", muscle: "back", mirror: true, dense: true, outline: [[221,202],[247,215],[253,239],[243,280],[224,306],[213,282],[215,241]] },
+    { id: "erectorBack", muscle: "back", mirror: true, outline: [[205,258],[212,263],[214,326],[211,386],[204,382],[203,321]] },
+    { id: "rearDeltBack", muscle: "shoulders", mirror: true, dense: true, outline: [[247,173],[266,181],[275,199],[269,217],[254,212],[246,191]] },
+    { id: "tricepsBack", muscle: "triceps", mirror: true, dense: true, outline: [[261,221],[275,229],[279,257],[271,287],[261,283],[257,251]] },
+    { id: "gluteBack", muscle: "glutes", mirror: true, dense: true, outline: [[204,405],[231,411],[243,429],[241,456],[223,471],[206,467],[201,437]] },
+    { id: "hamBack", muscle: "hamstrings", mirror: true, dense: true, outline: [[213,481],[233,487],[237,529],[229,583],[218,587],[210,531]] },
+    { id: "calfBack", muscle: "calves", mirror: true, dense: true, outline: [[211,617],[229,623],[235,660],[227,699],[216,703],[208,659]] },
+    { id: "forearmBack", muscle: "forearms", mirror: true, outline: [[279,313],[292,329],[295,357],[289,383],[283,360],[279,335]] },
   ],
   seams: [
     [[200,254],[200,380]], [[180,278],[220,278]], [[179,306],[221,306]], [[178,334],[222,334]], [[184,360],[216,360]],
@@ -87,6 +129,98 @@ export const BODY: BodySpec = {
     [[182,452],[180,560]], [[218,452],[220,560]], [[200,602],[200,624]], [[214,640],[214,720]], [[186,640],[186,720]],
   ],
 };
+
+// ── Open leg stance ────────────────────────────────────────────────────────────
+// The body above is authored with the legs hanging parallel; SPLAY shears every
+// leg point outward below the hip line so the model stands with an open stance.
+// One transform keeps tubes, patches, seams and label anchors in agreement.
+const HIP_Y = 400, SPLAY = 0.11;
+const splayX = (x: number, y: number) =>
+  y <= HIP_Y ? x : x + Math.sign(x - 200) * SPLAY * (y - HIP_Y);
+{
+  const LEG_TUBES = new Set(["thigh", "shank", "foot"]);
+  const LEG_MUSCLES = new Set<MuscleId>(["glutes", "quads", "hamstrings", "calves"]);
+  BODY.tubes.forEach(t => { if (LEG_TUBES.has(t.id)) t.sections = t.sections.map(s => ({ ...s, x: splayX(s.x, s.y) })); });
+  BODY.patches.forEach(p => { if (LEG_MUSCLES.has(p.muscle)) p.outline = p.outline.map(([x, y]) => [splayX(x, y), y]); });
+  BODY.backPatches.forEach(p => { if (LEG_MUSCLES.has(p.muscle)) p.outline = p.outline.map(([x, y]) => [splayX(x, y), y]); });
+  BODY.seams = BODY.seams
+    .filter(([a, b]) => !(a[0] === 200 && b[0] === 200 && a[1] > HIP_Y))  // legs no longer meet between the knees
+    .map(seam => seam.map(([x, y]) => [splayX(x, y), y] as [number, number]));
+}
+
+// ── Face detail (both sexes) ───────────────────────────────────────────────────
+// Bald, universal features rendered as plain front-facing seam lines. A broad
+// nasal base and full lips give a subtly African cast while keeping the models
+// deliberately ambiguous in ethnic/cultural identity.
+BODY.seams.push(
+  // brow
+  [[184, 80], [197, 77]], [[203, 77], [216, 80]],
+  // eyes (lid lines)
+  [[183, 87], [193, 85]], [[207, 85], [217, 87]],
+  // nose — straight bridge opening into a broad base
+  [[200, 79], [198, 100]], [[202, 100], [200, 79]],
+  [[198, 100], [193, 108]], [[202, 100], [207, 108]],
+  [[193, 110], [207, 110]],
+  // lips — full upper and lower
+  [[190, 117], [200, 115]], [[200, 115], [210, 117]],
+  [[189, 120], [211, 120]],
+  [[191, 126], [200, 128]], [[200, 128], [209, 126]],
+  // cheekbones + jaw
+  [[181, 96], [187, 105]], [[219, 96], [213, 105]],
+  [[178, 104], [188, 126]], [[188, 126], [200, 134]],
+  [[222, 104], [212, 126]], [[212, 126], [200, 134]],
+);
+
+// ── Sexed variants ─────────────────────────────────────────────────────────────
+// MALE is the authored spec above. FEMALE derives from it with a silhouette
+// warp — a per-height width curve (narrower shoulders and waist, wider hips and
+// thighs) applied to every x coordinate and cross-section radius, so tubes,
+// patches and seams stay in agreement — plus chest geometry of its own.
+const FEM_CURVE: [number, number][] = [
+  [0, 1], [150, 1], [165, 0.94], [185, 0.86], [230, 0.93], [280, 0.90],
+  [310, 0.82], [360, 0.84], [400, 1.03], [440, 1.08], [520, 1.04], [620, 0.99], [900, 0.96],
+];
+const femScale = (y: number) => {
+  for (let i = 0; i < FEM_CURVE.length - 1; i++) {
+    const [y0, s0] = FEM_CURVE[i], [y1, s1] = FEM_CURVE[i + 1];
+    if (y >= y0 && y <= y1) return s0 + (s1 - s0) * ((y - y0) / (y1 - y0));
+  }
+  return 1;
+};
+const femX = (x: number, y: number) => 200 + (x - 200) * femScale(y);
+
+// the hip-widening band must not bleed into the arms (the hands cross the same
+// heights) — arm tubes take the narrowing but never widen past the male frame
+const ARM_TUBES = new Set(["upperArm", "forearm", "hand"]);
+function deriveFemale(src: BodySpec): BodySpec {
+  const tubes = src.tubes.map(t => ({
+    ...t,
+    sections: t.sections.map(s => {
+      const sc = ARM_TUBES.has(t.id) ? Math.min(femScale(s.y), 1) : femScale(s.y);
+      return {
+        ...s,
+        x: 200 + (s.x - 200) * sc,
+        rx: s.rx * sc,
+        rz: s.rz * (0.5 + sc / 2),   // half-strength in depth
+      };
+    }),
+  }));
+  // chest — two soft forward domes proud of the (heroic) pec plane at ≈ +41
+  tubes.push({
+    id: "breast", muscleIds: ["chest"], mirror: true, radial: 12, subdiv: 3, sections: [
+      S(226, 202, 28, 7, 8),
+      S(230, 216, 36, 14, 15, 1.3),
+      S(231, 232, 38, 16, 16, 1.35),
+      S(228, 248, 32, 12, 11, 1.1),
+    ],
+  });
+  const patches = src.patches.map(p => ({ ...p, outline: p.outline.map(([x, y]) => [femX(x, y), y] as [number, number]) }));
+  const backPatches = src.backPatches.map(p => ({ ...p, outline: p.outline.map(([x, y]) => [femX(x, y), y] as [number, number]) }));
+  const seams = src.seams.map(sm => sm.map(([x, y]) => [femX(x, y), y] as [number, number]));
+  return { tubes, patches, backPatches, seams };
+}
+
+export const BODIES: Record<"male" | "female", BodySpec> = { male: BODY, female: deriveFemale(BODY) };
 
 // ── Muscle metadata (sidebar order + label anchors + info-panel blurbs) ───────
 export const MUSCLES: { id: MuscleId; label: string; lx?: number; ly?: number; blurb?: string }[] = [
@@ -104,6 +238,8 @@ export const MUSCLES: { id: MuscleId; label: string; lx?: number; ly?: number; b
   { id: "hamstrings", label: "Hamstrings", lx: 250, ly: 500, blurb: "Hamstrings — hip hinge and knee flexion. Romanian deadlifts, Nordic curls, leg curls." },
   { id: "calves",     label: "Calves",     lx: 226, ly: 682, blurb: "Gastrocnemius, soleus & tibialis — ankle drive and spring. Calf raises, tib raises, jump rope." },
 ];
+// label anchors ride the leg splay (non-leg anchors sit above HIP_Y — unchanged)
+MUSCLES.forEach(m => { if (m.lx != null && m.ly != null) m.lx = splayX(m.lx, m.ly); });
 
 // ── Sidebar icons (anatomical line glyphs, currentColor) ──────────────────────
 const wrap = (inner: string) =>

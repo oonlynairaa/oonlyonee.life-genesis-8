@@ -7,15 +7,16 @@ import {
   Hash, BrainCircuit, Lightbulb, ScrollText, Compass,
   Landmark, Mic, Dumbbell, BarChart2, Wallet, Clock,
   Globe, Layers, Settings, X, Pin, PinOff, Music2, LayoutGrid,
-  Folder, FolderOpen, Trash2, Sparkles, ListChecks,
+  Folder, FolderOpen, Trash2, Sparkles, ListChecks, PersonStanding,
 } from "lucide-react";
 import { CenterScroll } from "@/components/CenterScroll";
-import { CardSlotsRoot } from "@/components/CardSlots";
+import { CardSlotsRoot, CardEngagedProvider, CardCenteredProvider } from "@/components/CardSlots";
 import { RSVPProvider, useRSVP } from "@/contexts/RSVPContext";
 import { HintContext } from "@/contexts/HintContext";
 import { logActivity } from "@/lib/activityLog";
 import { onRequestOpenSettings } from "@/lib/settingsEvents";
-import { getDevMode, setDevMode } from "@/lib/devMode";
+import { getDevMode, setDevMode, onDevModeChange } from "@/lib/devMode";
+import { DevMarkup } from "@/components/DevMarkup";
 
 // ─── Module Registry ──────────────────────────────────────────────────────────
 import { MathsPractice }             from "@/modules/Maths";
@@ -28,6 +29,7 @@ import { ModuleTranscription }       from "@/modules/ModuleTranscription";
 import { ModuleSkills }              from "@/modules/ModuleSkills";
 import { ModuleSpider, SpiderIcon }  from "@/modules/ModuleSpider";
 import { ModuleExercise }            from "@/modules/ModuleExercise";
+import { AnatomyBody }               from "@/modules/AnatomyBody";
 import { ModuleFinance }             from "@/modules/ModuleFinance";
 import { ModuleHistory }             from "@/modules/ModuleHistory";
 import { ModuleWorldHistory }        from "@/modules/ModuleWorldHistory";
@@ -43,7 +45,7 @@ const SETTINGS_W = 288;
 
 type ModuleId =
   | "intro" | "spider" | "maths" | "music" | "memory" | "logic" | "news"
-  | "geography" | "politics" | "transcription" | "exercise"
+  | "geography" | "politics" | "transcription" | "exercise" | "body"
   | "finance" | "history" | "worldhistory" | "sheet" | "skills" | "tasks";
 
 type FolderDef = { id: string; name: string; moduleIds: ModuleId[] };
@@ -70,6 +72,7 @@ const MODULES: {
   { id: "politics",      label: "Politics",     description: "Understand systems of government, parties, elections and policy. Critical thinking about how decisions are made.",         Icon: Landmark,     Component: ModulePolitics },
   { id: "transcription", label: "Voice",        description: "Ambient voice transcription that maps your most-spoken words privately — so you can see your real vocabulary and fill gaps.", Icon: Mic,        Component: ModuleTranscription },
   { id: "exercise",      label: "Exercise",     description: "Structured movement practice. Log gym sessions and calisthenics with progressive tracking.",                               Icon: Dumbbell,     Component: ModuleExercise },
+  { id: "body",          label: "Body",         description: "Interactive 3D body — explore the muscular system group by group, with more systems to come.",                             Icon: PersonStanding, Component: AnatomyBody, fill: true },
   { id: "finance",       label: "Finance",      description: "Receipt tracker. Log expenses, view category breakdowns and review your monthly spending at a glance.",                    Icon: Wallet,       Component: ModuleFinance },
   { id: "history",       label: "Activity Log", description: "A chronological log of everything you have done across all modules — your full practice history.",                         Icon: Clock,        Component: ModuleHistory },
   { id: "worldhistory",  label: "History",      description: "World and country history — timelines, events and context spanning from ancient civilisations to the present.",            Icon: Globe,        Component: ModuleWorldHistory },
@@ -1549,6 +1552,22 @@ function AppInner() {
   const prevId = seqIdx > 0 ? modSeq[seqIdx - 1] : null;
   const nextId = seqIdx !== -1 && seqIdx < modSeq.length - 1 ? modSeq[seqIdx + 1] : null;
 
+  // Direction + span of the last module switch. Jumping to a NON-adjacent
+  // module replaces the whole prev/active/next trio, so entering and exiting
+  // cards must all slide along the travel direction (one continuous row-slide)
+  // — without this the new centre card pops in with no motion while the old
+  // cards scatter. AnimatePresence's `custom` hands exiting cards the FRESH
+  // direction (their own props are a render stale by the time they leave).
+  const lastSeqIdx = useRef(seqIdx);
+  const seqJump = seqIdx - lastSeqIdx.current;
+  useEffect(() => { lastSeqIdx.current = seqIdx; }, [seqIdx]);
+
+  // Row geometry — identical for all three cards, so compute it ONCE per render
+  // (getComputedStyle forces a style recalc; per-card calls tripled that cost
+  // during rapid module switching). REM-aware: the card's max-w-5xl/7xl are
+  // 64/80rem and the root font-size is not always 16px.
+  const remPx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+
   // Stage width drives the row geometry (each card's parked position is computed
   // in px so the whole row slides as one physical unit).
   const stageRef = useRef<HTMLDivElement>(null);
@@ -1568,19 +1587,28 @@ function AppInner() {
   useEffect(() => setEngaged(false), [activeId]);
 
   const handleSetActiveId = (id: ModuleId) => {
-    const noTrack = new Set<ModuleId>(["skills", "history", "spider"]);
-    if (!noTrack.has(id)) {
-      const stored = JSON.parse(localStorage.getItem(SKILLS_STORAGE_KEY) ?? "{}") as Record<string, number>;
-      stored[id] = Date.now();
-      localStorage.setItem(SKILLS_STORAGE_KEY, JSON.stringify(stored));
-    }
-    logActivity({ type: "visit", moduleId: id, label: `Opened ${MODULES.find((m) => m.id === id)?.label ?? id}` });
-    setActiveId(id);
+    setActiveId(id);   // switch NOW — the row must start sliding this frame
+    // bookkeeping (two localStorage JSON round-trips) waits for idle time so
+    // rapid module-to-module clicks stay smooth
+    const idle = (window as Window & { requestIdleCallback?: (cb: () => void) => void }).requestIdleCallback ?? ((cb: () => void) => setTimeout(cb, 0));
+    idle(() => {
+      const noTrack = new Set<ModuleId>(["skills", "history", "spider"]);
+      if (!noTrack.has(id)) {
+        const stored = JSON.parse(localStorage.getItem(SKILLS_STORAGE_KEY) ?? "{}") as Record<string, number>;
+        stored[id] = Date.now();
+        localStorage.setItem(SKILLS_STORAGE_KEY, JSON.stringify(stored));
+      }
+      logActivity({ type: "visit", moduleId: id, label: `Opened ${MODULES.find((m) => m.id === id)?.label ?? id}` });
+    });
   };
 
   // Settings close-on-outside-click is handled inside NavCapsule now (the panel
   // is anchored to the nav), so no page-level handler is needed here.
   const mainRef = useRef<HTMLDivElement>(null);
+
+  // Developer mode — shows the floating markup capsule (pen + rubber)
+  const [devMode, setDevModeState] = useState(getDevMode);
+  useEffect(() => onDevModeChange(setDevModeState), []);
 
   // Content padding driven by nav position
   const mainStyle: React.CSSProperties = {
@@ -1604,7 +1632,7 @@ function AppInner() {
                physically slides from centre to edge (and vice-versa) — nothing
                crossfades. Entering/exiting far cards slide in/out beyond the
                edges. */
-            <AnimatePresence initial={false}>
+            <AnimatePresence initial={false} custom={seqJump}>
               {([[prevId, -1], [activeId, 0], [nextId, 1]] as Array<[ModuleId | null, -1 | 0 | 1]>)
                 .filter((e): e is [ModuleId, -1 | 0 | 1] => !!e[0] && stageW > 0)
                 .map(([id, role]) => {
@@ -1612,7 +1640,6 @@ function AppInner() {
                   // Geometry must be REM-aware: the card's max-w-5xl/7xl are 64/80rem, and the
                   // root font-size is not always 16px (e.g. browser font settings) — hard-coding
                   // 1024/1280 once parked the slivers just past the screen edge.
-                  const remPx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
                   const pad   = stageW >= 40 * remPx ? 1.5 * remPx : 0.75 * remPx; // px-3 / sm:px-6
                   const cardW = Math.min(stageW - pad * 2, (cardExpanded ? 80 : 64) * remPx);
                   const peekPx  = peekFor(stageW);
@@ -1623,14 +1650,37 @@ function AppInner() {
                   // neighbours ease fully out of frame, badges riding along.
                   const slotX = role * (engaged ? parkedX + peekPx + 90 : parkedX);
                   const isActiveCard = role === 0;
+                  // travel offset per jump kind: adjacent moves keep the short
+                  // beyond-the-edge hop; far jumps slide the whole trio one full
+                  // stage so the row reads as one continuous physical motion.
+                  // On NON-far transitions edge cards enter from / exit toward
+                  // their OWN side — this covers modSeq mutations (hide/unhide,
+                  // reorder, folder drops) where the unmounting card is not on
+                  // the jump side. The centre card has no edge slot, so it
+                  // follows the travel direction and must fully clear the stage
+                  // (and spawns IN PLACE when there was no jump, e.g. app load).
+                  const slideFor = (jump: number) => {
+                    const far = Math.abs(jump) > 1;
+                    const span = far ? stageW + cardW
+                               : role === 0 ? stageW / 2 + cardW
+                               : cardW * 0.9;
+                    const dir     = far ? Math.sign(jump) : (role !== 0 ? role : (jump === 0 ? 0 : Math.sign(jump)));
+                    const exitDir = far ? -Math.sign(jump) : (role !== 0 ? role : (jump === 0 ? 1 : -Math.sign(jump)));
+                    return { dir, span, exitDir };
+                  };
                   return (
                     <motion.div
                       key={id}
                       className="absolute inset-0 flex items-center justify-center px-3 sm:px-6 py-14"
                       style={{ zIndex: isActiveCard ? 10 : 0 }}
-                      initial={{ x: slotX + role * cardW * 0.9 }}          // far cards enter from beyond the edge
+                      custom={seqJump}
+                      variants={{
+                        enter: (jump: number) => { const s = slideFor(jump); return { x: slotX + s.dir * s.span }; },
+                        exit:  (jump: number) => { const s = slideFor(jump); return { x: slotX + s.exitDir * s.span, opacity: 0.9 }; },
+                      }}
+                      initial="enter"
                       animate={{ x: slotX, scale: isActiveCard ? (engaged ? 1 : 0.94) : 1 }}
-                      exit={{ x: slotX * 1.9 || (stageW / 2 + cardW), opacity: 0.9 }} // pushed further outward
+                      exit="exit"
                       transition={ROW_SPRING}
                     >
                       <div className={`relative w-full ${cardExpanded ? "max-w-7xl" : "max-w-5xl"} h-full max-h-[820px] ${isActiveCard ? "" : "pointer-events-none"}`}>
@@ -1648,11 +1698,15 @@ function AppInner() {
                         )}
                         {m.bare
                           ? <div className="absolute inset-0 rounded-3xl bg-background/80 backdrop-blur-2xl border border-white/[0.08] shadow-[0_24px_80px_rgba(0,0,0,0.6)]" />
-                          : <CardSlotsRoot fill={m.fill} expanded={cardExpanded}>
-                              {m.fill
-                                ? <m.Component />
-                                : <CenterScroll><m.Component /></CenterScroll>}
-                            </CardSlotsRoot>}
+                          : <CardEngagedProvider value={isActiveCard && engaged}>
+                              <CardCenteredProvider value={isActiveCard}>
+                                <CardSlotsRoot fill={m.fill} expanded={cardExpanded}>
+                                  {m.fill
+                                    ? <m.Component />
+                                    : <CenterScroll><m.Component /></CenterScroll>}
+                                </CardSlotsRoot>
+                              </CardCenteredProvider>
+                            </CardEngagedProvider>}
                         {isActiveCard ? (
                           /* preview mode — the active card is inert until clicked */
                           !engaged && (
@@ -1693,6 +1747,9 @@ function AppInner() {
         onTitleClick={toggleHint}
         onQuestionClick={openHintContent}
       />
+
+      {/* dev-mode markup layer — floating capsule beside the nav: pen + rubber */}
+      {devMode && <DevMarkup />}
 
       <NavCapsule
         activeId={activeId}

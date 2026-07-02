@@ -113,6 +113,14 @@ export function ModuleTasks() {
   const patchList = (patch: Partial<TaskList>) =>
     persist({ ...state, lists: state.lists.map(l => l.id === list.id ? { ...l, ...patch } : l) });
 
+  // Other modules can write lists into the store (e.g. the Body module's
+  // workout builder) — re-read live when they announce it.
+  useEffect(() => {
+    const refresh = () => { setState(loadState()); setActivity(loadActivity()); };
+    window.addEventListener("petra-tasks-refresh", refresh);
+    return () => window.removeEventListener("petra-tasks-refresh", refresh);
+  }, []);
+
   // Daily relevance — clear every daily list's checks once the set time passes.
   useEffect(() => {
     const check = () => setState(prev => {
@@ -171,6 +179,23 @@ export function ModuleTasks() {
     if (lists.length === 0) lists = [newList("List 1")];
     persist({ lists, activeId: lists[0].id });
     setListMenu(null);
+    setView("list");
+  };
+  // calendar day click — a day that already has a list opens it; an EMPTY day
+  // starts a fresh, empty list dated to that day
+  const pickDay = (d: Date) => {
+    const k = dayKey(d);
+    // prefer the ACTIVE list when its day matches (it is the highlighted cell),
+    // else first match — several lists may share a day
+    const existing = dayKey(new Date(list.date)) === k
+      ? list
+      : state.lists.find(l => dayKey(new Date(l.date)) === k);
+    if (existing) {
+      persist({ ...state, activeId: existing.id });
+    } else {
+      const l = { ...newList(`${d.toLocaleString("en", { month: "short" })} ${d.getDate()}`), date: d.getTime() };
+      persist({ lists: [...state.lists, l], activeId: l.id });
+    }
     setView("list");
   };
 
@@ -326,7 +351,7 @@ export function ModuleTasks() {
               const isToday = k === todayK, isListDay = k === listK, acts = activity[k] ?? 0;
               return (
                 <button key={k}
-                  onClick={() => patchList({ date: d.getTime() })}
+                  onClick={() => pickDay(d)}
                   title={acts ? `${acts} step${acts > 1 ? "s" : ""} completed` : undefined}
                   className={`relative h-12 rounded-xl flex flex-col items-center justify-center gap-1 text-xs font-mono transition-colors ${
                     isListDay ? "bg-primary/20 text-foreground"
@@ -342,7 +367,7 @@ export function ModuleTasks() {
           </div>
 
           <div className="text-center text-[10px] font-mono text-muted-foreground/40">
-            dot = steps completed that day · click a day to set the list's date
+            dot = steps completed that day · click a day to open its list — empty days start a new one
           </div>
         </div>
       ) : (

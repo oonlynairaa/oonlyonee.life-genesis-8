@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { RSVP } from "@/components/RSVP";
 import { useHint } from "@/contexts/HintContext";
-import { AnatomyBody } from "@/modules/AnatomyBody";
 import { CardSlot } from "@/components/CardSlots";
 
 const GYM_DATA = [
@@ -74,7 +73,7 @@ const CALISTHENICS_RSVP =
   "Master your bodyweight first. Progress through leverage and skill progressions — from basic push-ups to handstand push-ups, " +
   "from pull-ups to front levers. Consistency and body control are everything.";
 
-type Tab = "gym" | "calisthenics" | "body";
+type Tab = "gym" | "calisthenics";
 
 function ExerciseGroup({
   group,
@@ -126,7 +125,7 @@ export function ModuleExercise() {
       {/* Subcategory selector — floats top-right, outside the card */}
       <CardSlot slot="top-right">
         <div className="flex gap-1 bg-background/85 backdrop-blur-2xl border border-white/[0.07] rounded-full p-1 shadow-[0_4px_24px_rgba(0,0,0,0.4)]">
-          {(["gym", "calisthenics", "body"] as Tab[]).map((t) => (
+          {(["gym", "calisthenics"] as Tab[]).map((t) => (
             <button key={t} onClick={() => setTab(t)}
               className={`px-3.5 py-1.5 rounded-full text-xs font-mono font-semibold capitalize transition-all duration-200 ${
                 tab === t ? "bg-primary text-primary-foreground shadow-sm shadow-primary/30" : "text-muted-foreground hover:text-foreground"
@@ -138,18 +137,14 @@ export function ModuleExercise() {
       </CardSlot>
 
       {/* ── Content (only this lives inside the card) ── */}
-      {tab === "body" ? (
-        <AnatomyBody />
-      ) : (
-        <div className="flex-1 overflow-y-auto px-8 py-6">
-          {hintOpen && <div className="max-w-2xl mx-auto w-full mb-5"><RSVP text={rsvp} /></div>}
-          <div className="max-w-2xl mx-auto w-full flex flex-col gap-6">
-            {data.map(({ group, exercises, hue }) => (
-              <ExerciseGroup key={group} group={group} exercises={exercises} hue={hue} />
-            ))}
-          </div>
+      <div className="flex-1 overflow-y-auto px-8 py-6">
+        {hintOpen && <div className="max-w-2xl mx-auto w-full mb-5"><RSVP text={rsvp} /></div>}
+        <div className="max-w-2xl mx-auto w-full flex flex-col gap-6">
+          {data.map(({ group, exercises, hue }) => (
+            <ExerciseGroup key={group} group={group} exercises={exercises} hue={hue} />
+          ))}
         </div>
-      )}
+      </div>
     </div>
   );
 }

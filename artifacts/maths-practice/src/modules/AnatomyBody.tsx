@@ -1,25 +1,48 @@
-// ─── Anatomy Body Viewer — Tessellated 3D-style Wireframe ────────────────────
-// Front-view human muscular anatomy as a dense, hollow, monochrome wireframe.
-// Body parts are GENERALIZED CYLINDERS (a stack of elliptical cross-sections);
-// the engine lofts each into a dense 3D ring-mesh, projects it orthographically
-// to the front, and colours every edge by DEPTH (front-facing edges bright, the
-// back-side edges faint) — producing a transparent, see-through 3D form built
-// purely from straight lines. Muscle groups are separately targetable.
+// ─── Body Module — Tessellated 3D-style Wireframe Anatomy ────────────────────
+// Standalone module: front-view human anatomy as a dense, hollow, monochrome
+// wireframe. Body parts are GENERALIZED CYLINDERS (a stack of elliptical
+// cross-sections); the engine lofts each into a dense 3D ring-mesh, projects it
+// orthographically to the front, and colours every edge by DEPTH (front-facing
+// edges bright, the back-side edges faint) — producing a transparent,
+// see-through 3D form built purely from straight lines.
+//
+// Motion design:
+//   · card PREVIEW  → the model bobs gently on the y axis while touring a
+//     continuous 360° turntable rotation.
+//   · card ACTIVATED / category picked → a fast, tasteful spin that decelerates
+//     into the front view, then the model stabilises and stays still.
+//   · muscle group SELECTED → the view zooms into that region and the region
+//     breathes with a soft glow.
 //
 // NOTE: BODY (tubes/patches/seams) is the geometry spec — refined from the
 // anatomy-design workflow. The engine below is geometry-agnostic.
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { useState, useRef, useCallback, useEffect, useMemo } from "react";
-import { ZoomIn, ZoomOut, RotateCcw, RotateCw, Crosshair, Info, MoreHorizontal, ChevronLeft } from "lucide-react";
+import { useState, useRef, useCallback, useEffect } from "react";
+import { ZoomIn, ZoomOut, RotateCcw, RotateCw, Crosshair } from "lucide-react";
+import { CardSlot, useCardEngaged, useCardCentered } from "@/components/CardSlots";
 import { MUSCLES, MUSCLE_ICONS, type MuscleId } from "@/modules/anatomyData";
-import { BODY, type Section, type Tube, type Patch } from "@/modules/anatomyData";
+import { BODIES, type BodySpec, type Section, type Tube, type Patch } from "@/modules/anatomyData";
+
+type Sex = keyof typeof BODIES;
+const SEXES = Object.keys(BODIES) as Sex[];
 
 const W = 400, H = 900, CX = 200, CY = 460;
+const TAU = Math.PI * 2;
+
+// floating-chrome capsule chrome — same recipe as ModuleTasks
+const CAPSULE = "bg-background/85 backdrop-blur-2xl border border-white/[0.07] shadow-[0_4px_24px_rgba(0,0,0,0.4)]";
+
+// anatomy systems — muscular today; skeletal, organs… slot in here later
+const CATEGORIES = [{ id: "muscular", label: "Muscular" }] as const;
+type CategoryId = (typeof CATEGORIES)[number]["id"];
+
+// preview motion
+const IDLE_SPEED = TAU / 14;   // rad/s — one full turntable tour every ~14s
+const BOB_AMP    = 7;          // viewBox units — gentle y float
+const BOB_HZ     = 0.18;       // bob cycles per second
 
 // ── geometry ──────────────────────────────────────────────────────────────────
-type V3 = [number, number, number];
-
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 function lerpSec(a: Section, b: Section, t: number): Section {
   return {
@@ -39,9 +62,27 @@ const mirrorTube = (t: Tube): Tube => ({
 // then orthographically projected. d = normalized depth (-1 back … +1 front).
 interface RPt { sx: number; sy: number; d: number; }
 const DEPTH_NORM = 55; // world units → full front/back tier spread
-function loft(t: Tube, phi: number): RPt[][] {
-  const secs = t.sections;
+
+// deterministic organic jitter — a REGULAR loft grid triangulates into
+// right-angle ladders, which reads as a machined humanoid. Every ring gets an
+// antiprism half-step twist and every vertex a stable pseudo-random angular +
+// radial wobble, so every triangle in the mesh is SCALENE (no right angles,
+// nothing close) and the surface reads organic. Deterministic (hash of ring ×
+// vertex), so the mesh is identical every frame and both mirror sides agree.
+const jit = (i: number, j: number, k: number) => {
+  const n = Math.sin(i * 127.1 + j * 311.7 + k * 74.7) * 43758.5453;
+  return n - Math.floor(n) - 0.5;
+};
+
+function loft(t: Tube, phi: number, footFlex = 0): RPt[][] {
+  let secs = t.sections;
   if (secs.length < 2) return [];
+  // plantar flexion — while the body is ELEVATED (idle bob) the feet point:
+  // sole points drop in proportion to how far forward they sit; grounded, the
+  // sole lies flat on its authored level line
+  if (footFlex > 0 && t.id === "foot") {
+    secs = secs.map(s => ({ ...s, y: s.y + footFlex * s.z * 0.28 }));
+  }
   const dense: Section[] = [];
   const sub = Math.max(0, t.subdiv ?? 0);
   for (let i = 0; i < secs.length - 1; i++) {
@@ -56,10 +97,12 @@ function loft(t: Tube, phi: number): RPt[][] {
     let ax = next.x - prev.x, ay = next.y - prev.y;
     const al = Math.hypot(ax, ay) || 1; ax /= al; ay /= al;
     const px = -ay, py = ax;            // perpendicular to axis, in the screen plane
+    const twist = (idx % 2) * 0.5;      // antiprism offset — kills the ladder grid
     const ring: RPt[] = [];
     for (let j = 0; j < N; j++) {
-      const th = (j / N) * Math.PI * 2;
-      const c = Math.cos(th), si = Math.sin(th);
+      const th = ((j + twist + jit(idx, j, 1) * 0.34) / N) * Math.PI * 2;
+      const rr = 1 + jit(idx, j, 2) * 0.09;   // ±4.5% radial wobble
+      const c = Math.cos(th) * rr, si = Math.sin(th) * rr;
       // world-space point on the elliptical cross-section
       const wx = sec.x + sec.rx * c * px;
       const wy = sec.y + sec.rx * c * py;
@@ -102,7 +145,7 @@ const TIER_SW = [0.32, 0.36, 0.44, 0.52, 0.62];   // stroke width per tier
 // at a given turntable angle. Called once for the initial render and imperatively
 // per frame while spinning (the paths' d attributes are patched in place).
 interface MeshGroup { muscle: MuscleId; tiers: string[]; }
-function buildMesh(phi: number): MeshGroup[] {
+function buildMesh(phi: number, body: BodySpec, footFlex = 0): MeshGroup[] {
   const byMuscle = new Map<MuscleId, string[]>();
   const add = (m: MuscleId, tier: number, e: Edge) => {
     if (!byMuscle.has(m)) byMuscle.set(m, Array(TIERS).fill(""));
@@ -110,10 +153,10 @@ function buildMesh(phi: number): MeshGroup[] {
     arr[tier] += `M${e[0].sx.toFixed(1)} ${e[0].sy.toFixed(1)}L${e[1].sx.toFixed(1)} ${e[1].sy.toFixed(1)}`;
   };
   const tubes: Tube[] = [];
-  BODY.tubes.forEach(t => { tubes.push(t); if (t.mirror) tubes.push(mirrorTube(t)); });
+  body.tubes.forEach(t => { tubes.push(t); if (t.mirror) tubes.push(mirrorTube(t)); });
   tubes.forEach(t => {
     const m = (t.muscleIds[0] ?? "abs") as MuscleId;
-    tubeEdges(loft(t, phi)).forEach(e => add(m, tierOf((e[0].d + e[1].d) / 2), e));
+    tubeEdges(loft(t, phi, footFlex)).forEach(e => add(m, tierOf((e[0].d + e[1].d) / 2), e));
   });
   return [...byMuscle.entries()].map(([muscle, tiers]) => ({ muscle, tiers }));
 }
@@ -122,7 +165,7 @@ function buildMesh(phi: number): MeshGroup[] {
 // tessellation: a centroid fan to every vertex AND edge-midpoint, plus the
 // inscribed midpoint ring — every facet is a triangle. Dense patches also get
 // an inner ring at half-depth, doubling the facet count for hero muscles.
-function patchPaths(): { id: string; muscle: MuscleId; outline: string; web: string }[] {
+function patchPaths(list: Patch[]): { id: string; muscle: MuscleId; outline: string; web: string }[] {
   const out: { id: string; muscle: MuscleId; outline: string; web: string }[] = [];
   const F = (n: number) => n.toFixed(1);
   const build = (p: Patch, pts: [number, number][]) => {
@@ -143,7 +186,7 @@ function patchPaths(): { id: string; muscle: MuscleId; outline: string; web: str
     }
     out.push({ id: p.id, muscle: p.muscle as MuscleId, outline, web });
   };
-  BODY.patches.forEach(p => {
+  list.forEach(p => {
     const pts = p.outline.map(q => [q[0], q[1]] as [number, number]);
     build(p, pts);
     if (p.mirror) build({ ...p, id: p.id + "-m" }, pts.map(q => [W - q[0], q[1]] as [number, number]));
@@ -151,23 +194,97 @@ function patchPaths(): { id: string; muscle: MuscleId; outline: string; web: str
   return out;
 }
 
-const seamPath = () =>
-  BODY.seams.map(s => `M${s[0][0]} ${s[0][1]}L${s[1][0]} ${s[1][1]}`).join("");
+// face seams (everything above the neck line) render as their own slightly
+// bolder layer so the features read against the cranium mesh
+const FACE_Y = 140;
+const seamPath = (body: BodySpec, face: boolean) =>
+  body.seams
+    .filter(s => (s[0][1] < FACE_Y && s[1][1] < FACE_Y) === face)
+    .map(s => `M${s[0][0]} ${s[0][1]}L${s[1][0]} ${s[1][1]}`).join("");
 
 // ── Component ─────────────────────────────────────────────────────────────────
 interface ViewState { scale: number; tx: number; ty: number; }
 const INIT: ViewState = { scale: 1, tx: 0, ty: 0 };
 const clamp = (s: number) => Math.max(0.45, Math.min(7, s));
+// pan bound — the model can never be dragged far enough to leave the stage
+// (range grows with zoom so a magnified head/foot is still reachable)
+const clampTy = (ty: number, s: number) => Math.max(-300 * s, Math.min(300 * s, ty));
+
+// world-space bbox per muscle (patch outlines, mirrors included) → the view a
+// selection zooms to: region centred in the viewport with breathing room.
+function muscleViews(body: BodySpec): Partial<Record<MuscleId, ViewState>> {
+  const box = new Map<MuscleId, { x0: number; y0: number; x1: number; y1: number }>();
+  body.patches.forEach(p => {
+    const grow = (pts: [number, number][]) => {
+      const b = box.get(p.muscle) ?? { x0: 1e9, y0: 1e9, x1: -1e9, y1: -1e9 };
+      pts.forEach(([x, y]) => { b.x0 = Math.min(b.x0, x); b.y0 = Math.min(b.y0, y); b.x1 = Math.max(b.x1, x); b.y1 = Math.max(b.y1, y); });
+      box.set(p.muscle, b);
+    };
+    grow(p.outline);
+    if (p.mirror) grow(p.outline.map(([x, y]) => [W - x, y] as [number, number]));
+  });
+  const out: Partial<Record<MuscleId, ViewState>> = {};
+  box.forEach((b, m) => {
+    const bw = Math.max(1, b.x1 - b.x0), bh = Math.max(1, b.y1 - b.y0);
+    const bx = (b.x0 + b.x1) / 2, by = (b.y0 + b.y1) / 2;
+    const scale = clamp(Math.min(3.2, (W * 0.62) / bw, (H * 0.52) / bh));
+    out[m] = { scale, tx: -scale * (bx - CX), ty: H / 2 - CY - scale * (by - CY) };
+  });
+  return out;
+}
+
+// geometry is immutable per body spec — computed ONCE per session (not per
+// mount), so rapid module switching never pays the mesh loft again
+interface Geo {
+  mesh: MeshGroup[];
+  patches: ReturnType<typeof patchPaths>;
+  backPatches: ReturnType<typeof patchPaths>;
+  seams: string; faceSeams: string;
+  views: Partial<Record<MuscleId, ViewState>>;
+}
+const GEO_CACHE = new Map<BodySpec, Geo>();
+function geoFor(body: BodySpec): Geo {
+  let g = GEO_CACHE.get(body);
+  if (!g) {
+    g = {
+      mesh: buildMesh(0, body),
+      patches: patchPaths(body.patches),
+      backPatches: patchPaths(body.backPatches),
+      seams: seamPath(body, false),
+      faceSeams: seamPath(body, true),
+      views: muscleViews(body),
+    };
+    GEO_CACHE.set(body, g);
+  }
+  return g;
+}
 
 export function AnatomyBody() {
-  const [view, setView]   = useState<ViewState>(INIT);
+  const engaged  = useCardEngaged();                // preview card vs clicked-into card
+  const centered = useCardCentered();               // centre card vs parked neighbour
+  const [view, setView]     = useState<ViewState>(INIT);
   const [labels, setLabels] = useState(false);
-  const [active, setActive] = useState<MuscleId | null>(null);
+  const [sex, setSex]       = useState<Sex>("male");
+  const [category, setCategory] = useState<CategoryId>("muscular");
+  const [hovered, setHovered]   = useState<MuscleId | null>(null);
+  const [selected, setSelected] = useState<MuscleId | null>(null);
+  // workout builder — multi-select muscle groups, pick a day, send to Task List
+  const [workout, setWorkout]       = useState(false);
+  const [workoutSet, setWorkoutSet] = useState<Set<MuscleId>>(new Set());
+  const [pickingDay, setPickingDay] = useState(false);
+  const [sentMsg, setSentMsg]       = useState<string | null>(null);
+  const body = BODIES[sex];
+  const bodyRef = useRef(body); bodyRef.current = body;
+  const viewRef = useRef(view);                     // live mirror for imperative readers
+  const { mesh, patches, backPatches, seams, faceSeams, views } = geoFor(body);
+  const focus = hovered ?? selected;                // highlight follows hover, falls back to selection
   const svgRef  = useRef<SVGSVGElement>(null);
   const dragRef = useRef<{ x: number; y: number; ty: number; rot: number } | null>(null);
   const ptrs    = useRef<Map<number, [number, number]>>(new Map());
   const pinchD  = useRef<number | null>(null);
   const lastTap = useRef(0);
+  const movedRef      = useRef(false);   // gesture travelled past click slop → ignore the trailing click
+  const suppressClick = useRef(false);   // double-tap reset consumed the gesture → ignore the trailing click
 
   // ── 360° global rotation (turntable) — runs IMPERATIVELY, no React re-renders.
   // Horizontal drag spins the body (with momentum on release); the front-detail
@@ -175,15 +292,23 @@ export function AnatomyBody() {
   // returns at the front. Degrees readout updates via ref.
   const rotRef   = useRef(0);                 // radians
   const rotVel   = useRef(0);                 // radians / frame (momentum)
-  const spinRaf  = useRef(0);
+  const spinRaf  = useRef(0);                 // momentum glide loop
+  const animRaf  = useRef(0);                 // idle tour / settle-to-front loop
+  const viewRaf  = useRef(0);                 // zoom/pan tween loop
   const applyPending = useRef(false);
-  const frontRef = useRef<SVGGElement>(null);
+  const frontRef  = useRef<SVGGElement>(null);
+  const backRef   = useRef<SVGGElement>(null);
+  const bobRef    = useRef<SVGGElement>(null);
+  const shadowRef = useRef<SVGEllipseElement>(null);
+  const bobVal   = useRef(0);
   const degRef   = useRef<HTMLSpanElement>(null);
 
   const applyRotation = useCallback(() => {
     const svg = svgRef.current; if (!svg) return;
     const phi = rotRef.current;
-    buildMesh(phi).forEach(g => g.tiers.forEach((d, t) => {
+    // elevation (bob up = negative translate) points the toes
+    const flex = Math.min(1, Math.max(0, -bobVal.current / BOB_AMP));
+    buildMesh(phi, bodyRef.current, flex).forEach(g => g.tiers.forEach((d, t) => {
       const el = svg.querySelector(`[data-mesh="${g.muscle}-${t}"]`);
       if (el) el.setAttribute("d", d || "M0 0");
     }));
@@ -192,6 +317,12 @@ export function AnatomyBody() {
       const f = Math.max(0, Math.cos(phi)) ** 1.6;   // front detail only faces forward
       front.style.opacity = String(f);
       front.style.pointerEvents = f < 0.25 ? "none" : "";
+    }
+    const back = backRef.current;
+    if (back) {
+      const b = Math.max(0, -Math.cos(phi)) ** 1.6;  // rear detail only faces away
+      back.style.opacity = String(b);
+      back.style.pointerEvents = b < 0.25 ? "none" : "";
     }
     if (degRef.current) {
       const deg = Math.round(((phi * 180 / Math.PI) % 360 + 360) % 360);
@@ -203,9 +334,29 @@ export function AnatomyBody() {
     applyPending.current = true;
     requestAnimationFrame(() => { applyPending.current = false; applyRotation(); });
   }, [applyRotation]);
-  // momentum glide after release (or a push from the spin buttons)
+  // The GROUND is fixed to the stage: the shadow never moves — it only grows
+  // and shrinks with how far the feet actually are from the ground line on
+  // screen (bob, pan and zoom all included).
+  const GROUND_Y = 872, FEET_Y = 866;
+  const updateShadow = useCallback(() => {
+    const sh = shadowRef.current; if (!sh) return;
+    const v = viewRef.current;
+    const feetScreen = (CY + v.ty) + v.scale * (FEET_Y - CY + bobVal.current);
+    const e = Math.max(0, GROUND_Y - feetScreen);          // px of daylight under the feet
+    const k = Math.max(0.12, 1 - e / 240);
+    sh.setAttribute("rx", (84 * v.scale * k).toFixed(1));
+    sh.setAttribute("ry", (7 * Math.max(0.6, Math.min(1.6, v.scale)) * k).toFixed(2));
+    sh.setAttribute("opacity", Math.max(0, 0.13 * (1 - e / 300)).toFixed(3));
+  }, []);
+  const setBob = useCallback((y: number) => {
+    bobVal.current = y;
+    bobRef.current?.setAttribute("transform", `translate(0 ${y.toFixed(2)})`);
+    updateShadow();
+  }, [updateShadow]);
+  // momentum glide after release (or a push from the spin buttons) — never
+  // while an idle/settle loop owns the rotation
   const startSpin = useCallback(() => {
-    if (spinRaf.current) return;
+    if (spinRaf.current || animRaf.current) return;
     const step = () => {
       rotVel.current *= 0.94;
       if (Math.abs(rotVel.current) < 0.0004) { spinRaf.current = 0; return; }
@@ -215,52 +366,220 @@ export function AnatomyBody() {
     };
     spinRaf.current = requestAnimationFrame(step);
   }, [applyRotation]);
-  useEffect(() => () => cancelAnimationFrame(spinRaf.current), []);
+
+  const stopAnim = useCallback(() => { cancelAnimationFrame(animRaf.current); animRaf.current = 0; }, []);
+  // rotation-only stop — leaves a running zoom tween alive so it can finish
+  // (settle/idle spins compose fine with an in-flight zoom; killing the tween
+  // here would strand the view mid-zoom with nothing left to re-target it)
+  const stopRotMotion = useCallback(() => {
+    stopAnim();
+    cancelAnimationFrame(spinRaf.current); spinRaf.current = 0; rotVel.current = 0;
+  }, [stopAnim]);
+  const stopAllMotion = useCallback(() => {
+    stopRotMotion();
+    cancelAnimationFrame(viewRaf.current); viewRaf.current = 0;
+  }, [stopRotMotion]);
+
+  // preview tour — gentle y-axis bob + continuous 360° turntable rotation
+  const startIdle = useCallback(() => {
+    stopRotMotion();
+    let last = performance.now(), phase = 0;
+    const step = (now: number) => {
+      const dt = Math.min(0.05, (now - last) / 1000); last = now;
+      phase += dt;
+      rotRef.current = (rotRef.current + IDLE_SPEED * dt) % TAU;
+      setBob(Math.sin(phase * BOB_HZ * TAU) * BOB_AMP);
+      applyRotation();
+      animRaf.current = requestAnimationFrame(step);
+    };
+    animRaf.current = requestAnimationFrame(step);
+  }, [applyRotation, setBob, stopRotMotion]);
+
+  // fast, tasteful spin that DECELERATES into the front view, then holds still.
+  // extraTurns tunes the flourish: activation gets a big sweep, a category pick
+  // a shorter one. The bob eases out on the same curve.
+  const settleToFront = useCallback((extraTurns = 2, dur = 1600) => {
+    stopRotMotion();
+    const phi0 = ((rotRef.current % TAU) + TAU) % TAU;
+    rotRef.current = phi0;
+    const target = phi0 + ((TAU - phi0) % TAU) + TAU * extraTurns;
+    const bob0 = bobVal.current;
+    const t0 = performance.now();
+    const ease = (t: number) => 1 - (1 - t) ** 4;   // easeOutQuart — fast launch, gentle landing
+    const step = (now: number) => {
+      const t = Math.min(1, (now - t0) / dur), e = ease(t);
+      rotRef.current = phi0 + (target - phi0) * e;
+      setBob(bob0 * (1 - e));
+      applyRotation();
+      if (t < 1) { animRaf.current = requestAnimationFrame(step); return; }
+      animRaf.current = 0;
+      rotRef.current = 0;                            // exact front, normalized
+      setBob(0);
+      applyRotation();
+    };
+    animRaf.current = requestAnimationFrame(step);
+  }, [applyRotation, setBob, stopRotMotion]);
+
+  // engagement drives the state machine: centred preview → idle tour;
+  // activation → settle to front and stay still (mount straight into the
+  // engaged card skips the flourish and just presents the front view); parked
+  // neighbour → hold a static front at zero cost.
+  const mounted = useRef(false);
+  useEffect(() => {
+    const dropGesture = () => { ptrs.current.clear(); dragRef.current = null; pinchD.current = null; };
+    if (!centered) {
+      stopAllMotion(); dropGesture();
+      setSelected(null); setHovered(null);
+      rotRef.current = 0; setBob(0); applyRotation();
+    } else if (engaged) {
+      if (mounted.current) settleToFront(2, 1600);
+      else { stopRotMotion(); rotRef.current = 0; setBob(0); applyRotation(); }
+    } else {
+      setSelected(null); setHovered(null);
+      dropGesture();
+      startIdle();
+    }
+    mounted.current = true;
+    return stopAnim;
+  }, [engaged, centered, settleToFront, startIdle, applyRotation, setBob, stopRotMotion, stopAllMotion, stopAnim]);
+  useEffect(() => () => { cancelAnimationFrame(spinRaf.current); cancelAnimationFrame(animRaf.current); cancelAnimationFrame(viewRaf.current); }, []);
 
   const resetAll = useCallback(() => {
-    cancelAnimationFrame(spinRaf.current); spinRaf.current = 0;
-    rotRef.current = 0; rotVel.current = 0;
+    stopAllMotion();
+    rotRef.current = 0;
+    setBob(0);
+    setSelected(null); setHovered(null);
     setView(INIT);
     applyRotation();
-  }, [applyRotation]);
+  }, [applyRotation, setBob, stopAllMotion]);
 
-  const mesh    = useMemo(() => buildMesh(0), []);
-  const patches = useMemo(patchPaths, []);
-  const seams   = useMemo(seamPath, []);
+  // ── zoom tween — eases the view to a target (selection zoom / zoom-out) ──────
+  useEffect(() => { viewRef.current = view; updateShadow(); }, [view, updateShadow]);
+  const tweenView = useCallback((to: ViewState, dur = 700) => {
+    cancelAnimationFrame(viewRaf.current);
+    const from = { ...viewRef.current };
+    if (Math.abs(from.scale - to.scale) < 0.001 && Math.abs(from.tx - to.tx) < 0.5 && Math.abs(from.ty - to.ty) < 0.5) return;
+    const t0 = performance.now();
+    const ease = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2); // easeInOutCubic
+    const step = (now: number) => {
+      const t = Math.min(1, (now - t0) / dur), e = ease(t);
+      setView({ scale: lerp(from.scale, to.scale, e), tx: lerp(from.tx, to.tx, e), ty: lerp(from.ty, to.ty, e) });
+      if (t < 1) viewRaf.current = requestAnimationFrame(step); else viewRaf.current = 0;
+    };
+    viewRaf.current = requestAnimationFrame(step);
+  }, []);
+  // selecting a muscle group zooms the stage into that region (and back out).
+  // If the body is rotated or still gliding, settle it to the front first —
+  // the glow and patches live on the front detail layer, and the zoom targets
+  // are front-projected. Order matters: settleToFront only stops ROTATION, so
+  // the tween registered right after survives and both run together.
+  useEffect(() => {
+    if (selected) {
+      const phi = ((rotRef.current % TAU) + TAU) % TAU;
+      if (spinRaf.current || animRaf.current || (phi > 0.02 && phi < TAU - 0.02)) settleToFront(0, 600);
+    }
+    tweenView(selected ? (views[selected] ?? INIT) : INIT);
+  }, [selected, views, tweenView, settleToFront]);
+
+  const pickCategory = (id: CategoryId) => {
+    setCategory(id);
+    setSelected(null); setHovered(null);
+    settleToFront(1, 1000);                          // short, gently decelerating sweep → stable
+  };
+  const pickSex = (s: Sex) => {
+    if (s === sex) return;
+    setSex(s);
+    setSelected(null); setHovered(null);
+    if (engaged) settleToFront(1, 900);              // present the new model with the same flourish
+  };
+
+  // ── workout builder ───────────────────────────────────────────────────────
+  // a muscle click either TOGGLES membership (workout mode) or selects/zooms
+  const tapMuscle = (m: MuscleId) => {
+    if (workout) {
+      setWorkoutSet(prev => {
+        const next = new Set(prev);
+        if (next.has(m)) next.delete(m); else next.add(m);
+        return next;
+      });
+    } else {
+      setSelected(s => (s === m ? null : m));
+    }
+  };
+  // finalize: write a dated list straight into the Task List module's store
+  const sendWorkout = (d: Date) => {
+    const KEY = "petra-tasks-v2";
+    let s: { lists: unknown[]; activeId: string };
+    try { s = JSON.parse(localStorage.getItem(KEY) ?? "null") ?? { lists: [], activeId: "" }; }
+    catch { s = { lists: [], activeId: "" }; }
+    if (!Array.isArray(s.lists)) s = { lists: [], activeId: "" };
+    const name = `Workout — ${d.toLocaleString("en", { month: "short" })} ${d.getDate()}`;
+    const items = MUSCLES.filter(m => workoutSet.has(m.id))
+      .map(m => ({ id: crypto.randomUUID(), text: `Train ${m.label}`, done: false }));
+    const list = { id: crypto.randomUUID(), name, items, relevance: "once", lastReset: Date.now(), date: d.getTime() };
+    s.lists = [...s.lists, list]; s.activeId = list.id;
+    localStorage.setItem(KEY, JSON.stringify(s));
+    window.dispatchEvent(new CustomEvent("petra-tasks-refresh"));   // a mounted Task List re-reads live
+    setPickingDay(false); setWorkout(false); setWorkoutSet(new Set());
+    setSentMsg(`${name} → Task List`);
+    window.setTimeout(() => setSentMsg(null), 2800);
+  };
+  // the next seven days — enough to plan a split without a full calendar
+  const dayOptions = () => Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + i);
+    return d;
+  });
+
+  // a sex switch re-renders the mesh at φ=0 — re-apply the live rotation on top
+  useEffect(() => { applyRotation(); }, [body, applyRotation]);
 
   useEffect(() => {
     const el = svgRef.current; if (!el) return;
-    const onWheel = (e: WheelEvent) => { e.preventDefault(); setView(v => ({ ...v, scale: clamp(v.scale * (e.deltaY < 0 ? 1.12 : 0.9)) })); };
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      cancelAnimationFrame(viewRaf.current); viewRaf.current = 0;
+      setView(v => ({ ...v, scale: clamp(v.scale * (e.deltaY < 0 ? 1.12 : 0.9)) }));
+    };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
   }, []);
 
   const onPD = useCallback((e: React.PointerEvent<SVGSVGElement>) => {
-    (e.target as Element).setPointerCapture?.(e.pointerId);
+    try { (e.target as Element).setPointerCapture?.(e.pointerId); } catch { /* pointer already gone */ }
     ptrs.current.set(e.pointerId, [e.clientX, e.clientY]);
     const now = Date.now();
-    if (now - lastTap.current < 280 && ptrs.current.size === 1) resetAll();      // double-tap reset
+    movedRef.current = ptrs.current.size >= 2;      // a pinch is never a click
+    if (now - lastTap.current < 280 && ptrs.current.size === 1) {
+      resetAll();                                                                // double-tap reset…
+      suppressClick.current = true;                                              // …must eat the trailing click
+    } else if (ptrs.current.size === 1) suppressClick.current = false;
     lastTap.current = now;
-    cancelAnimationFrame(spinRaf.current); spinRaf.current = 0; rotVel.current = 0; // grab a spinning body
+    stopAllMotion();                                                             // grab a moving body
+    setBob(0);
     if (ptrs.current.size === 1) setView(v => { dragRef.current = { x: e.clientX, y: e.clientY, ty: v.ty, rot: rotRef.current }; return v; });
     else if (ptrs.current.size === 2) { const [a, b] = [...ptrs.current.values()]; pinchD.current = Math.hypot(a[0]-b[0], a[1]-b[1]); dragRef.current = null; }
-  }, [resetAll]);
+  }, [resetAll, setBob, stopAllMotion]);
   const onPM = useCallback((e: React.PointerEvent<SVGSVGElement>) => {
     if (ptrs.current.has(e.pointerId)) ptrs.current.set(e.pointerId, [e.clientX, e.clientY]);
     if (ptrs.current.size >= 2 && pinchD.current) {
+      movedRef.current = true;
       const [a, b] = [...ptrs.current.values()]; const d = Math.hypot(a[0]-b[0], a[1]-b[1]);
       const f = d / pinchD.current; pinchD.current = d;
       setView(v => ({ ...v, scale: clamp(v.scale * f) })); return;
     }
     if (!dragRef.current) return;
     const d = dragRef.current;
+    if (Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) > 4) movedRef.current = true;
     // horizontal drag = spin the body · vertical drag = pan
     const K = 0.011; // radians per pixel (~0.63°/px)
     const target = d.rot + (e.clientX - d.x) * K;
     rotVel.current = (target - rotRef.current) * 0.55;   // momentum source
     rotRef.current = target;
     scheduleApply();
-    setView(v => (Math.abs(d.ty + e.clientY - d.y - v.ty) < 0.5 ? v : { ...v, ty: d.ty + e.clientY - d.y }));
+    setView(v => {
+      const ny = clampTy(d.ty + e.clientY - d.y, v.scale);
+      return Math.abs(ny - v.ty) < 0.5 ? v : { ...v, ty: ny };
+    });
   }, [scheduleApply]);
   const onPU = useCallback((e: React.PointerEvent<SVGSVGElement>) => {
     ptrs.current.delete(e.pointerId);
@@ -268,75 +587,147 @@ export function AnatomyBody() {
     if (ptrs.current.size === 0) { dragRef.current = null; startSpin(); }        // glide with momentum
   }, [startSpin]);
 
-  const zoom = (f: number) => setView(v => ({ ...v, scale: clamp(v.scale * f) }));
-  const nudgeSpin = (dir: 1 | -1) => { rotVel.current = dir * 0.085; startSpin(); }; // ~quarter-turn push
+  const zoom = (f: number) => { cancelAnimationFrame(viewRaf.current); viewRaf.current = 0; setView(v => ({ ...v, scale: clamp(v.scale * f) })); };
+  const nudgeSpin = (dir: 1 | -1) => { stopAnim(); setBob(0); rotVel.current = dir * 0.085; startSpin(); }; // ~quarter-turn push
   const transform = `translate(${CX + view.tx}, ${CY + view.ty}) scale(${view.scale}) translate(${-CX}, ${-CY})`;
+  // the card itself is inert while previewing (overlay button) — the floating
+  // capsules live OUTSIDE the card, so mute them too until the card is engaged
+  // (`inert` also removes them from the keyboard tab order, which
+  // pointer-events-none alone would not)
+  const muted = !engaged;
+  const chrome = engaged ? "" : "pointer-events-none";
 
   return (
     <div className="flex h-full w-full select-none" style={{ background: "#070709" }}>
+      <style>{`@keyframes anatomy-breath{0%,100%{opacity:.3}50%{opacity:.9}}.anatomy-breath{animation:anatomy-breath 2.8s ease-in-out infinite}
+@keyframes anatomy-heartbeat{0%,100%{transform:scale(1)}8%{transform:scale(1.09)}16%{transform:scale(1)}24%{transform:scale(1.055)}36%{transform:scale(1)}}
+.anatomy-heart{animation:anatomy-heartbeat 1.5s ease-in-out infinite;transform-box:fill-box;transform-origin:center}`}</style>
 
-      {/* ── Left rail: muscle groups ── */}
-      <aside className="w-[180px] flex-shrink-0 border-r border-white/[0.06] flex flex-col">
-        <div className="flex-1 overflow-y-auto py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {MUSCLES.map(m => {
-            const on = active === m.id;
-            return (
-              <button key={m.id}
-                onMouseEnter={() => setActive(m.id)}
-                onMouseLeave={() => setActive(a => (a === m.id ? null : a))}
-                onClick={() => setActive(a => (a === m.id ? null : m.id))}
-                className={`group flex items-center gap-2.5 w-full pl-4 pr-3 py-2 text-left transition-colors duration-150 ${on ? "bg-white/[0.06]" : "hover:bg-white/[0.03]"}`}
-              >
-                <span className="w-5 h-5 flex items-center justify-center flex-shrink-0"
-                  style={{ color: on ? "rgba(255,255,255,0.95)" : "rgba(255,255,255,0.45)" }}
-                  dangerouslySetInnerHTML={{ __html: MUSCLE_ICONS[m.id] }} />
-                <span className="text-[12px] tracking-wide" style={{ color: on ? "#fff" : "rgba(255,255,255,0.55)" }}>{m.label}</span>
-              </button>
-            );
-          })}
+      {/* ── Model + category selectors — floating capsules above the card, top-right ── */}
+      <CardSlot slot="top-right">
+        <div inert={muted} className={`flex gap-1 rounded-full p-1 ${CAPSULE} ${chrome}`}>
+          {SEXES.map(s => (
+            <button key={s} onClick={() => pickSex(s)}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-mono font-semibold capitalize transition-all duration-200 ${
+                sex === s ? "bg-primary text-primary-foreground shadow-sm shadow-primary/30" : "text-muted-foreground hover:text-foreground"}`}>
+              {s}
+            </button>
+          ))}
         </div>
-        <div className="flex items-center justify-between px-4 py-3 border-t border-white/[0.06]">
-          <span className="text-[11px]" style={{ color: "rgba(255,255,255,0.5)" }}>Show Labels</span>
-          <button onClick={() => setLabels(l => !l)} role="switch" aria-checked={labels}
-            className={`relative w-9 h-5 rounded-full flex-shrink-0 transition-colors ${labels ? "bg-white/80" : "bg-white/15"}`}>
-            <span className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full transition-transform ${labels ? "translate-x-4 bg-[#070709]" : "bg-white/70"}`} />
-          </button>
+        <div inert={muted} className={`flex gap-1 rounded-full p-1 ${CAPSULE} ${chrome}`}>
+          {CATEGORIES.map(c => (
+            <button key={c.id} onClick={() => pickCategory(c.id)}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-mono font-semibold transition-all duration-200 ${
+                category === c.id ? "bg-primary text-primary-foreground shadow-sm shadow-primary/30" : "text-muted-foreground hover:text-foreground"}`}>
+              {c.label}
+            </button>
+          ))}
         </div>
-      </aside>
+      </CardSlot>
+
+      {/* ── Muscle groups — floating capsules beside the card, from the top-left edge ── */}
+      <CardSlot slot="left">
+        {MUSCLES.map(m => {
+          const on = focus === m.id || (workout && workoutSet.has(m.id));
+          return (
+            <button key={m.id} inert={muted}
+              onPointerEnter={() => setHovered(m.id)}
+              onPointerLeave={() => setHovered(h => (h === m.id ? null : h))}
+              onClick={() => tapMuscle(m.id)}
+              className={`flex items-center gap-1.5 h-9 px-3 rounded-full text-xs whitespace-nowrap transition-all duration-200 ${CAPSULE} ${chrome} ${
+                on ? "!bg-primary text-primary-foreground shadow-sm shadow-primary/30" : "text-muted-foreground/70 hover:text-foreground"}`}
+            >
+              <span className="w-4 h-4 flex items-center justify-center flex-shrink-0"
+                dangerouslySetInnerHTML={{ __html: MUSCLE_ICONS[m.id] }} />
+              {m.label}
+            </button>
+          );
+        })}
+        <button onClick={() => setLabels(l => !l)} role="switch" aria-checked={labels} inert={muted}
+          className={`flex items-center gap-2 h-9 px-3 rounded-full text-xs whitespace-nowrap transition-all duration-200 ${CAPSULE} ${chrome} ${
+            labels ? "text-foreground" : "text-muted-foreground/70 hover:text-foreground"}`}
+        >
+          Labels
+          <span className={`relative w-7 h-4 rounded-full flex-shrink-0 transition-colors ${labels ? "bg-primary" : "bg-white/15"}`}>
+            <span className={`absolute top-0.5 left-0.5 w-3 h-3 rounded-full transition-transform ${labels ? "translate-x-3 bg-primary-foreground" : "bg-white/70"}`} />
+          </span>
+        </button>
+      </CardSlot>
+
+      {/* ── Workout builder — capsule below the card's bottom-left edge ── */}
+      <CardSlot slot="bottom-left">
+        <button inert={muted}
+          onClick={() => { setWorkout(w => !w); setPickingDay(false); setSelected(null); }}
+          className={`flex items-center gap-2 h-9 px-4 rounded-full text-xs font-mono font-semibold transition-all duration-200 ${CAPSULE} ${chrome} ${
+            workout ? "!bg-primary text-primary-foreground shadow-sm shadow-primary/30" : "text-muted-foreground/70 hover:text-foreground"}`}
+        >
+          Workout{workout && workoutSet.size > 0 ? ` · ${workoutSet.size}` : ""}
+        </button>
+        {sentMsg && (
+          <span className={`flex items-center h-9 px-4 rounded-full text-xs font-mono text-primary ${CAPSULE}`}>{sentMsg} ✓</span>
+        )}
+      </CardSlot>
+
+      {/* ── Done → pick the day → send to the Task List (bottom-right edge) ── */}
+      {workout && (
+        <CardSlot slot="bottom-right">
+          {pickingDay ? (
+            <div className={`flex items-center gap-1 rounded-full p-1 ${CAPSULE} ${chrome}`}>
+              {dayOptions().map((d, i) => (
+                <button key={d.getTime()} onClick={() => sendWorkout(d)}
+                  className="px-2.5 py-1.5 rounded-full text-[11px] font-mono whitespace-nowrap text-muted-foreground/70 hover:text-primary-foreground hover:bg-primary transition-colors">
+                  {i === 0 ? "Today" : i === 1 ? "Tmrw" : `${d.toLocaleString("en", { weekday: "short" })} ${d.getDate()}`}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <button inert={muted} disabled={workoutSet.size === 0}
+              onClick={() => setPickingDay(true)}
+              className={`flex items-center gap-2 h-9 px-4 rounded-full text-xs font-mono font-semibold transition-all duration-200 ${CAPSULE} ${chrome} ${
+                workoutSet.size > 0 ? "!bg-primary text-primary-foreground shadow-sm shadow-primary/30" : "text-muted-foreground/40 cursor-not-allowed"}`}
+            >
+              Done
+            </button>
+          )}
+        </CardSlot>
+      )}
+
+      {/* ── View controls — floating capsule beside the card, top-right edge ── */}
+      <CardSlot slot="right">
+        <div className="relative" inert={muted}>
+          <div className={`flex flex-col items-center rounded-full overflow-hidden ${CAPSULE} ${chrome}`}>
+            <Ctrl onClick={resetAll} title="Recenter"><Crosshair className="w-4 h-4" /></Ctrl>
+            <Ctrl onClick={() => zoom(1.2)}  title="Zoom in"><ZoomIn   className="w-4 h-4" /></Ctrl>
+            <Ctrl onClick={() => zoom(0.84)} title="Zoom out"><ZoomOut className="w-4 h-4" /></Ctrl>
+            <Ctrl onClick={() => nudgeSpin(-1)} title="Spin left"><RotateCcw className="w-4 h-4" /></Ctrl>
+            <Ctrl onClick={() => nudgeSpin(1)}  title="Spin right"><RotateCw  className="w-4 h-4" /></Ctrl>
+          </div>
+          {/* degrees readout — its own capsule, floating at the controls' top right */}
+          <span ref={degRef}
+            className={`absolute left-full top-0 ml-2 h-8 px-2.5 flex items-center rounded-full text-[10px] font-mono tabular-nums pointer-events-none ${CAPSULE}`}
+            style={{ color: "rgba(255,255,255,0.55)" }}>0°</span>
+        </div>
+      </CardSlot>
 
       {/* ── Stage ── */}
       <div className="relative flex-1 min-w-0 flex flex-col">
-        {/* Header */}
-        <div className="flex items-center justify-between px-5 pt-4 pb-2 flex-shrink-0">
-          <div className="flex items-center gap-1.5 text-[13px]" style={{ color: "rgba(255,255,255,0.55)" }}>
-            <ChevronLeft className="w-4 h-4" /> Exercise
-          </div>
-          <div className="text-center">
-            <div className="text-[15px] font-medium text-white">Body</div>
-            <div className="text-[10px] tracking-wide" style={{ color: "rgba(255,255,255,0.4)" }}>Muscular Anatomy</div>
-          </div>
-          <div className="flex items-center gap-2" style={{ color: "rgba(255,255,255,0.5)" }}>
-            <Info className="w-4 h-4" /><MoreHorizontal className="w-4 h-4" />
-          </div>
-        </div>
-
-        {/* Right control cluster */}
-        <div className="absolute top-16 right-5 z-10 flex flex-col items-center rounded-2xl overflow-hidden border border-white/[0.08]" style={{ background: "rgba(255,255,255,0.03)" }}>
-          <Ctrl onClick={resetAll} title="Recenter"><Crosshair className="w-4 h-4" /></Ctrl>
-          <Ctrl onClick={() => zoom(1.2)}  title="Zoom in"><ZoomIn   className="w-4 h-4" /></Ctrl>
-          <Ctrl onClick={() => zoom(0.84)} title="Zoom out"><ZoomOut className="w-4 h-4" /></Ctrl>
-          <Ctrl onClick={() => nudgeSpin(-1)} title="Spin left"><RotateCcw className="w-4 h-4" /></Ctrl>
-          <Ctrl onClick={() => nudgeSpin(1)}  title="Spin right"><RotateCw  className="w-4 h-4" /></Ctrl>
-          <span ref={degRef} className="pb-2 pt-0.5 text-[9px] font-mono tabular-nums" style={{ color: "rgba(255,255,255,0.4)" }}>0°</span>
-        </div>
-
         {/* SVG */}
         <div className="flex-1 min-h-0 overflow-hidden flex items-center justify-center">
           <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} width="100%" height="100%"
             style={{ display: "block", maxHeight: "100%", touchAction: "none", cursor: dragRef.current ? "grabbing" : "grab" }}
             onPointerDown={onPD} onPointerMove={onPM} onPointerUp={onPU} onPointerCancel={onPU}>
+            <defs>
+              <filter id="anatomyGlow" x="-80%" y="-80%" width="260%" height="260%">
+                <feGaussianBlur stdDeviation="3.5" />
+              </filter>
+            </defs>
             <rect width={W} height={H} fill="#070709" />
+            {/* the GROUND — fixed to the stage (outside every model transform);
+                only its SIZE tracks how far the feet are from the floor */}
+            <ellipse ref={shadowRef} cx={CX} cy={872} rx={84} ry={7} fill="#ffffff" opacity={0.13} stroke="none" />
             <g transform={transform} fill="none" strokeLinecap="round" strokeLinejoin="round">
+            {/* bob group — gentle preview float, driven imperatively */}
+            <g ref={bobRef}>
 
               {/* mesh — per muscle, per depth tier. `d` is patched imperatively while
                   spinning (data-mesh); React only owns highlight width/opacity. */}
@@ -345,10 +736,19 @@ export function AnatomyBody() {
                 // edges between tiers, and the spin loop patches d by data-mesh key.
                 <path key={`${g.muscle}-${t}`} d={d || "M0 0"} data-mesh={`${g.muscle}-${t}`}
                   stroke="#ffffff"
-                  strokeWidth={(active === g.muscle ? TIER_SW[t] + 0.35 : TIER_SW[t])}
-                  opacity={active && active !== g.muscle ? TIER_OP[t] * 0.35 : (active === g.muscle ? Math.min(1, TIER_OP[t] + 0.25) : TIER_OP[t])}
+                  strokeWidth={(focus === g.muscle ? TIER_SW[t] + 0.35 : TIER_SW[t])}
+                  opacity={focus && focus !== g.muscle ? TIER_OP[t] * 0.35 : (focus === g.muscle ? Math.min(1, TIER_OP[t] + 0.25) : TIER_OP[t])}
                 />
               )))}
+
+              {/* the heart — a faint purple pulse near the axis of the chest,
+                  beating at ALL times (CSS-driven, independent of any rAF loop)
+                  and visible from every angle */}
+              <g className="anatomy-heart" opacity={0.32}>
+                <path
+                  d="M208 216.5 C205.5 210.5 197 211 197 217.2 C197 222.6 203.2 226.4 208 231.5 C212.8 226.4 219 222.6 219 217.2 C219 211 210.5 210.5 208 216.5 Z"
+                  fill="hsl(262 85% 66%)" stroke="hsl(262 90% 76%)" strokeWidth={0.6} />
+              </g>
 
               {/* front-facing detail — patches, seams, labels, hit-areas. Fades away
                   as the body turns (opacity driven imperatively by applyRotation). */}
@@ -357,20 +757,31 @@ export function AnatomyBody() {
                   {patches.map(p => (
                     <g key={p.id}>
                       <path d={p.web} stroke="#dfe6f0" strokeWidth="0.4"
-                        opacity={active && active !== p.muscle ? 0.18 : 0.45} />
+                        opacity={focus && focus !== p.muscle ? 0.18 : 0.45} />
                       <path d={p.outline} stroke="#ffffff"
-                        strokeWidth={active === p.muscle ? 1.2 : 0.8}
-                        opacity={active && active !== p.muscle ? 0.4 : 0.95} />
+                        strokeWidth={focus === p.muscle ? 1.2 : 0.8}
+                        opacity={focus && focus !== p.muscle ? 0.4 : 0.95} />
                     </g>
                   ))}
                   <path d={seams} stroke="#ffffff" strokeWidth="0.7" opacity="0.85" />
+                  <path d={faceSeams} stroke="#ffffff" strokeWidth="1.05" opacity="0.95" />
                 </g>
+
+                {/* breathing glow — the hovered/selected region pulses softly */}
+                {focus && (
+                  <g className="anatomy-breath" filter="url(#anatomyGlow)"
+                    stroke="hsl(262 85% 68%)" fill="hsl(262 85% 62% / 0.10)">
+                    {patches.filter(p => p.muscle === focus).map(p => (
+                      <path key={`glow-${p.id}`} d={p.outline} strokeWidth={2.4} />
+                    ))}
+                  </g>
+                )}
 
                 {/* labels */}
                 {labels && (
                   <g fontSize="8" fontFamily="ui-monospace, monospace" fill="#cdd7e6" stroke="none" textAnchor="middle">
                     {MUSCLES.map(m => m.lx != null && m.ly != null && (
-                      <text key={m.id} x={m.lx} y={m.ly} opacity={active === m.id ? 1 : 0.6}>{m.label}</text>
+                      <text key={m.id} x={m.lx} y={m.ly} opacity={focus === m.id ? 1 : 0.6}>{m.label}</text>
                     ))}
                   </g>
                 )}
@@ -381,20 +792,68 @@ export function AnatomyBody() {
                   {patches.map(p => (
                     <path key={`hit-${p.id}`} d={p.outline} fill="transparent"
                       style={{ pointerEvents: "all", cursor: "pointer" }}
-                      onPointerEnter={() => setActive(p.muscle)}
-                      onPointerLeave={() => setActive(a => (a === p.muscle ? null : a))}
-                      onClick={e => { e.stopPropagation(); setActive(p.muscle); }}
+                      onPointerEnter={() => setHovered(p.muscle)}
+                      onPointerLeave={() => setHovered(h => (h === p.muscle ? null : h))}
+                      onClick={e => {
+                        e.stopPropagation();
+                        if (movedRef.current) return;                            // that was a drag, not a click
+                        if (suppressClick.current) { suppressClick.current = false; return; }  // double-tap reset
+                        tapMuscle(p.muscle);
+                      }}
+                    />
+                  ))}
+                </g>
+              </g>
+
+              {/* rear-facing detail — the back's intermuscular map (traps, lats,
+                  erectors, rear delts, triceps, glutes, hamstring + calf heads).
+                  Fades in as the body turns away (driven by applyRotation). */}
+              <g ref={backRef} style={{ opacity: 0 }}>
+                <g>
+                  {backPatches.map(p => (
+                    <g key={p.id}>
+                      <path d={p.web} stroke="#dfe6f0" strokeWidth="0.4"
+                        opacity={focus && focus !== p.muscle ? 0.18 : 0.45} />
+                      <path d={p.outline} stroke="#ffffff"
+                        strokeWidth={focus === p.muscle ? 1.2 : 0.8}
+                        opacity={focus && focus !== p.muscle ? 0.4 : 0.95} />
+                    </g>
+                  ))}
+                </g>
+                {/* breathing glow — mirrors the front behaviour */}
+                {focus && (
+                  <g className="anatomy-breath" filter="url(#anatomyGlow)"
+                    stroke="hsl(262 85% 68%)" fill="hsl(262 85% 62% / 0.10)">
+                    {backPatches.filter(p => p.muscle === focus).map(p => (
+                      <path key={`glow-${p.id}`} d={p.outline} strokeWidth={2.4} />
+                    ))}
+                  </g>
+                )}
+                {/* hover hit-areas */}
+                <g stroke="none">
+                  {backPatches.map(p => (
+                    <path key={`hit-${p.id}`} d={p.outline} fill="transparent"
+                      style={{ pointerEvents: "all", cursor: "pointer" }}
+                      onPointerEnter={() => setHovered(p.muscle)}
+                      onPointerLeave={() => setHovered(h => (h === p.muscle ? null : h))}
+                      onClick={e => {
+                        e.stopPropagation();
+                        if (movedRef.current) return;
+                        if (suppressClick.current) { suppressClick.current = false; return; }
+                        tapMuscle(p.muscle);
+                      }}
                     />
                   ))}
                 </g>
               </g>
             </g>
+            </g>
           </svg>
         </div>
 
         {/* Info panel — appears while a muscle is highlighted */}
-        {active && (() => {
-          const m = MUSCLES.find(x => x.id === active);
+        {focus && (() => {
+          const m = MUSCLES.find(x => x.id === focus);
           return m ? (
             <div className="absolute left-5 bottom-10 z-10 max-w-[250px] rounded-2xl border border-white/[0.08] px-4 py-3 pointer-events-none"
               style={{ background: "rgba(10,10,14,0.85)", backdropFilter: "blur(12px)" }}>
@@ -407,7 +866,7 @@ export function AnatomyBody() {
         {/* Footer hint */}
         <div className="text-center pb-3 flex-shrink-0">
           <span className="text-[10px] tracking-wide" style={{ color: "rgba(255,255,255,0.32)" }}>
-            {active ? MUSCLES.find(m => m.id === active)?.label : "Drag to spin 360°  ·  Pinch to zoom  ·  Double tap to reset"}
+            {focus ? MUSCLES.find(m => m.id === focus)?.label : "Drag to spin 360°  ·  Pinch to zoom  ·  Double tap to reset"}
           </span>
         </div>
       </div>

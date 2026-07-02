@@ -7,7 +7,7 @@
 // end). It never restarts on its own; reopening the module replays it.
 // ═══════════════════════════════════════════════════════════════════════════
 
-import { useState, useEffect, useMemo, memo } from "react";
+import { useState, useEffect, useLayoutEffect, useMemo, useRef, memo } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { DefaultCaret } from "@/components/DefaultCaret";
@@ -119,21 +119,26 @@ const FT = [
   0,     // 0  caret fades in, types "with love <3"
   2600,  // 1  backspaces the heart, types the comma
   3400,  // 2  presses enter, types "the chosen one."
-  4500,  // 3  smiley :) slides in (upright)
-  5600,  // 4  rotates 90° CW — stays a smiley
-  6500,  // 5  wink (still rotated)
-  7400,  // 6  un-winks → smiley (still rotated)
-  8300,  // 7  un-rotates → upright smiley
-  9300,  // 8  flattens → flat face
-  10400, // 9  colon joins the fullstop → ellipsis; the caret settles after it
-  11900, // 10 the caret erases line 2 (right-to-left)
-  12800, // 11 the caret jumps up and erases line 1
-  13700, // 12 RSVP fades in — "Alright then. lets begin" (holds on the last)
+  5300,  // 3  after a full beat, ": |" is typed as ONE group — then the "|" curves into the bracket
+  6900,  // 4  rotates 90° CW — stays a smiley
+  7800,  // 5  wink (still rotated)
+  8700,  // 6  un-winks → smiley (still rotated)
+  9600,  // 7  un-rotates → upright smiley
+  10600, // 8  flattens → flat face
+  11700, // 9  colon joins the fullstop → ellipsis; the caret settles after it
+  13200, // 10 the caret erases line 2 (right-to-left)
+  14100, // 11 the caret jumps up and erases line 1
+  15000, // 12 the caret shortens to a dot → extends outwards into the RSVP underline → words
 ];
 
-// RSVP reader — one unit at a time, in place. Cumulative start times (ms).
-const RSVP_WORDS = ["Alright then", "lets begin"];
-const RSVP_AT    = [0, 1400]; // "Alright then" ~1.4s · "lets begin" holds
+// RSVP reader — ONE word at a time above a fixed underline. Times are ms from fp 12.
+const RSVP_WORDS = ["Alright", "then.", "lets", "begin"];
+const R_DOT    = 300;   // the erased line's caret shortens to a dot, IN PLACE
+const R_CENTER = 850;   // the dot glides to the centre of the horizontal plane
+const R_LINE   = 1400;  // …and extends outwards into the underline
+const R_DROP   = 2100;  // the underline moves down, making room for the words
+const R_WORDS  = 2650;  // first word appears (group reads as one centred unit)
+const R_PER    = 1100;  // gentle per-word cadence (holds on the last)
 
 // ── the opening is a single typewriter ──────────────────────────────────────
 // A caret fades in, types line 1, backspaces the heart, types the comma, presses
@@ -208,6 +213,9 @@ function ScrubBar({ t, playing, min, max, onSet, onPlay }: { t: number; playing:
 // The finale is a pure function of `t` (ms since the finale started), so the scrub bar
 // can freeze/rewind any moment. The typewriter and erase are continuous; face phases step.
 function Finale({ t }: { t: number }) {
+  // the RSVP needs the exact spot the backspacing caret ends at (line 1's
+  // LEFT edge) to choreograph its caret→dot→underline handoff
+  const line1Ref = useRef<HTMLSpanElement>(null);
   let fp = 0; for (let i = 0; i < FT.length; i++) if (t >= FT[i]) fp = i;
   const typed   = computeTyped(t);
   const del2 = fp === 10 ? Math.min(1, Math.max(0, (t - FT[10]) / 900)) : 0;
@@ -227,12 +235,14 @@ function Finale({ t }: { t: number }) {
         style={{ pointerEvents: "none" }}
       >
         {/* line 1 — typed → "with love,"; erased last (fp 11), caret backspaces it right-to-left */}
+        <span ref={line1Ref} className="inline-block">
         <WipeLine wipe={wipe1} settle={fp <= 3} caret={fp === 11} caretRide={wipe1}>
           <span className="inline-flex items-baseline whitespace-pre">
             <Cells cells={typed.cells1} />
             {typing && !typed.onLine2 && <TypingCaret fadeIn />}
           </span>
         </WipeLine>
+        </span>
 
         {/* line 2 — typed → "the chosen one." + the face→ellipsis tail; erased first (fp 10),
             caret backspaces it right-to-left */}
@@ -247,8 +257,8 @@ function Finale({ t }: { t: number }) {
         )}
       </div>
 
-      {/* fp 11 — the RSVP reader fades in and speaks, holding on "lets begin" */}
-      <AnimatePresence>{fp >= 12 && <Rsvp key="rsvp" t={t - FT[11]} />}</AnimatePresence>
+      {/* fp 12 — the leftover caret becomes the RSVP's underline; words play above it */}
+      <AnimatePresence>{fp >= 12 && <Rsvp key="rsvp" t={t - FT[12]} originRef={line1Ref} />}</AnimatePresence>
     </div>
   );
 }
@@ -315,6 +325,9 @@ const EYE_R = 1.4;                                 // = the typed period's true 
                                                    // dots (eyes, colon, ellipsis) are this one size
 // collapse tween — precise (no slow spring tail) so the dots land EXACTLY on the baseline
 const COLLAPSE = { duration: 0.42, ease: [0.22, 1, 0.36, 1] as const };
+// the ":" pop — one keystroke, BOTH dots at the same instant (shared constant,
+// linear snap: typed characters appear, they don't fade)
+const COLON_POP = { delay: 0.16, duration: 0.05, ease: "linear" as const };
 // a filled circle as a 4-cubic path, so it can morph into a comma with matching commands
 function dotPath(cx: number, cy: number, r: number) {
   const k = r * 0.5523;
@@ -338,6 +351,11 @@ function commaPath(cx: number, cy: number, r: number) {
 // the caret's breathing) would restart every frame and never actually play.
 const MorphFace = memo(function MorphFace({ fp }: { fp: number }) {
   const spr  = { type: "spring" as const, stiffness: 150, damping: 20 };
+  // fp 3 ENTRANCE — after the beat, ": |" is typed as ONE group: both colon
+  // dots land together, the caret bar pops in right after them (in place, like
+  // the next keystroke), holds, then CURVES into the ")" bracket, warming
+  // purple → white. Nothing spawns pre-assembled.
+  const entrance = fp === 3;
   const wink = fp === 5;
   const rot  = (fp >= 4 && fp <= 6) ? 90 : 0;   // rotate 90° CW for the wink pose, then un-rotate
   const gone = fp >= 9;                          // the colon rolls into the ellipsis; the "|" warms into the caret
@@ -374,28 +392,61 @@ const MorphFace = memo(function MorphFace({ fp }: { fp: number }) {
   // is no letterbox scaling (1 viewBox unit renders the same in x and y — dots match the typed
   // period), and the line never changes width → no re-center jump at any phase. The smiley ")"
   // (cx≈29) simply overflows to the right — fine, it's at the end of the line.
+  // the entrance's caret bar — same M+Q command shape as the smile, so the
+  // "|" can slide from the colon's spot to MX and then CURVE into ")"
+  const bar = (x: number) => `M ${x} 8 Q ${x} 16 ${x} 24`;
+  const smile = `M ${MX} 8 Q ${MX + 9} 16 ${MX} 24`;
+
   return (
     <motion.span className="inline-flex items-center overflow-visible"
       // pivot the 90° rotation around the FACE's own centre (it's right-biased in the narrow box
       // because the smiley ")" overflows) so it spins IN PLACE on the text line instead of swinging down.
       style={{ height: "1em", transformOrigin: "79% 54%" }}
-      initial={{ opacity: 0, x: 9, rotate: 0 }}
+      initial={{ opacity: 1, x: 0, rotate: 0 }}
       animate={{ opacity: 1, x: 0, rotate: rot }}
       transition={spr}>
       <svg viewBox="0 0 22 30" preserveAspectRatio="xMinYMid meet" fill="none"
         style={{ width: "0.93em", height: "1.266em", display: "block" }} className="overflow-visible">
         {/* collapse settles with a precise tween (no slow spring tail) so both dots land EXACTLY on
             the baseline. The TOP dot (eyeA) waits `DD` for the BOTTOM dot to reach the middle first. */}
-        <motion.ellipse animate={{ cx: 12, cy: eyeAY, rx: EYE_R, ry: EYE_R }} transition={gone ? { ...COLLAPSE, delay: DD } : spr} fill={FACE_WHITE} />
-        <motion.path
-          animate={wink ? { d: eyeBWink, scaleX: [1, 1, 1, 0.32, 1] } : { d: eyeBRest, scaleX: 1 }}
-          transition={wink ? { duration: 0.8, times: [0, 0.25, 0.55, 0.82, 1], ease: "easeInOut" } : (gone ? COLLAPSE : spr)}
-          style={{ transformBox: "fill-box", transformOrigin: "center" }}
+        {/* ONE shared transition for both colon dots — the ":" is a single typed
+            character, so both dots snap in at the exact same instant */}
+        <motion.ellipse
+          initial={entrance ? { opacity: 0 } : false}
+          animate={{ cx: 12, cy: eyeAY, rx: EYE_R, ry: EYE_R, opacity: 1 }}
+          transition={gone ? { ...COLLAPSE, delay: DD } : entrance ? { ...spr, opacity: COLON_POP } : spr}
           fill={FACE_WHITE} />
         <motion.path
-          animate={{ d: mouth, stroke: isCaret ? PURPLE : FACE_WHITE, opacity: erasing ? 0 : (isCaret ? [0.25, 1, 0.25] : 1) }}
-          transition={{ d: spr, stroke: { duration: 0.7 }, opacity: isCaret && !erasing ? { duration: 1.4, repeat: Infinity, ease: "easeInOut" } : { duration: 0.2 } }}
-          strokeWidth={3.1} strokeLinecap="round" fill="none" />
+          initial={entrance ? { opacity: 0 } : false}
+          animate={wink ? { d: eyeBWink, scaleX: [1, 1, 1, 0.32, 1], opacity: 1 } : { d: eyeBRest, scaleX: 1, opacity: 1 }}
+          transition={wink ? { duration: 0.8, times: [0, 0.25, 0.55, 0.82, 1], ease: "easeInOut" } : (gone ? COLLAPSE : entrance ? { ...spr, opacity: COLON_POP } : spr)}
+          style={{ transformBox: "fill-box", transformOrigin: "center" }}
+          fill={FACE_WHITE} />
+        {entrance ? (
+          // the caret: typed IN PLACE right after the colon (one keystroke
+          // later), holds vertical for a beat, then bends into the bracket
+          // while warming purple → white
+          <motion.path
+            // a REAL initial (matching the first keyframes) — `initial={false}`
+            // would block the mount animation and paint the final keyframe
+            initial={{ d: bar(MX), stroke: PURPLE, opacity: 0 }}
+            animate={{
+              d: [bar(MX), bar(MX), smile],
+              stroke: [PURPLE, PURPLE, FACE_WHITE],
+              opacity: [0, 0, 1],
+            }}
+            transition={{
+              d: { duration: 1.4, times: [0, 0.54, 1], ease: "easeInOut" },
+              stroke: { duration: 1.4, times: [0, 0.54, 1] },
+              opacity: { duration: 0.42, times: [0, 0.68, 1] },
+            }}
+            strokeWidth={3.1} strokeLinecap="round" fill="none" />
+        ) : (
+          <motion.path
+            animate={{ d: mouth, stroke: isCaret ? PURPLE : FACE_WHITE, opacity: erasing ? 0 : (isCaret ? [0.25, 1, 0.25] : 1) }}
+            transition={{ d: spr, stroke: { duration: 0.7 }, opacity: isCaret && !erasing ? { duration: 1.4, repeat: Infinity, ease: "easeInOut" } : { duration: 0.2 } }}
+            strokeWidth={3.1} strokeLinecap="round" fill="none" />
+        )}
       </svg>
     </motion.span>
   );
@@ -412,22 +463,110 @@ function Tail({ fp }: { fp: number }) {
   );
 }
 
-// RSVP reader — one word (or short phrase) at a time, in the same optical centre,
-// each fading in smoothly. Derives the index from elapsed time (idempotent), and
-// holds on the final "lets begin".
-function Rsvp({ t }: { t: number }) {
-  let i = 0; for (let j = 0; j < RSVP_AT.length; j++) if (t >= RSVP_AT[j]) i = j;
+// RSVP reader — the caret the backspace left behind (line 1's left edge)
+// shortens to a DOT in that exact spot, glides to the centre of the horizontal
+// plane, extends OUTWARDS into a fixed-width underline (sized to the longest
+// word — it never changes length), then moves DOWN to make room for the words,
+// so the words + underline read as one visually centred group. Words play ONE
+// at a time, anchored LEFT, each led by one illuminated character to pivot on.
+// Blur/rise easings keep each word gentle rather than flashing. Pure function
+// of `t` (idempotent — the dev scrubber can freeze/rewind any moment).
+function Rsvp({ t, originRef }: {
+  t: number;
+  originRef: React.RefObject<HTMLSpanElement | null>;
+}) {
+  // measure against our OWN inset-0 root (same rect as the stage) — an
+  // ancestor's ref would not be attached yet when this layout effect runs
+  const rootRef = useRef<HTMLDivElement>(null);
+  const baseRef = useRef<HTMLDivElement>(null);   // the underline's resting slot
+  const [geom, setGeom] = useState<{ ox: number; oy: number; by: number; bw: number; fs: number } | null>(null);
+  // px targets go stale when the vw-clamped type reflows — re-measure on resize
+  useLayoutEffect(() => {
+    const measure = () => {
+      const root = rootRef.current, origin = originRef.current, base = baseRef.current;
+      if (!root || !base) return;
+      const s = root.getBoundingClientRect();
+      const cx = s.left + s.width / 2, cy = s.top + s.height / 2;
+      const o = origin?.getBoundingClientRect();
+      const b = base.getBoundingClientRect();
+      const fs = origin ? parseFloat(getComputedStyle(origin).fontSize) : 40;
+      setGeom({
+        ox: o ? o.left - cx : 0,                     // the backspaced caret's exact end (line 1 left edge)
+        // WipeLine renders its caret 0.1em above the line's midpoint — match it
+        oy: o ? o.top + o.height / 2 - cy - fs * 0.1 : 0,
+        by: b.top + b.height / 2 - cy,               // the underline's final, group-centred position
+        bw: b.width,
+        fs,
+      });
+    };
+    measure();
+    let raf = 0;
+    const onResize = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(measure); };
+    window.addEventListener("resize", onResize);
+    return () => { cancelAnimationFrame(raf); window.removeEventListener("resize", onResize); };
+  }, [originRef]);
+
+  const wordsOn = t >= R_WORDS;
+  const i = Math.min(RSVP_WORDS.length - 1, Math.max(0, Math.floor((t - R_WORDS) / R_PER)));
+  const word = RSVP_WORDS[i];
+
+  // the bar's target per phase — all px, all relative to the stage centre
+  const bar = !geom ? null : (() => {
+    const caret = { width: geom.fs * 0.11, height: geom.fs * 0.72 };
+    const dot   = { width: geom.fs * 0.14, height: geom.fs * 0.14 };
+    if (t < R_DOT)    return { x: geom.ox, y: geom.oy, ...caret };   // where the backspace ended
+    if (t < R_CENTER) return { x: geom.ox, y: geom.oy, ...dot };     // shorten to a dot, in place
+    if (t < R_LINE)   return { x: 0, y: 0, ...dot };                 // glide to the plane's centre
+    if (t < R_DROP)   return { x: 0, y: 0, width: geom.bw, height: 2.5 };  // extend outwards
+    return { x: 0, y: geom.by, width: geom.bw, height: 2.5 };        // settle under the words
+  })();
+
   return (
-    <motion.div className="absolute inset-0 flex items-center justify-center"
-      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.6, ease: EASE }}>
-      <AnimatePresence mode="wait">
-        <motion.div key={i} className="font-sans font-light tracking-tight text-white text-center"
-          initial={{ opacity: 0, y: 9, filter: "blur(7px)" }} animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-          exit={{ opacity: 0, y: -9, filter: "blur(7px)" }} transition={{ duration: 0.42, ease: EASE }}
-          style={{ fontSize: "clamp(2rem,5vw,3.4rem)" }}>
-          {RSVP_WORDS[i]}
-        </motion.div>
-      </AnimatePresence>
+    // visible from the very first frame — the bar must take over from the
+    // erased line's caret IN PLACE, with no fade-out/fade-in blink (words
+    // carry their own entrances; only the exit fades)
+    <motion.div ref={rootRef} className="absolute inset-0 flex items-center justify-center"
+      initial={{ opacity: 1 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.4, ease: EASE }}>
+      {/* layout skeleton — words + the underline's slot, centred as ONE group */}
+      <div className="flex flex-col items-stretch font-sans font-light tracking-tight"
+        style={{ fontSize: "clamp(2rem,5vw,3.4rem)" }}>
+        {/* word row — every word is stacked invisibly, so the row (and the
+            underline under it) always spans the LONGEST word */}
+        <div className="grid text-left leading-[1.15]">
+          {RSVP_WORDS.map(w => (
+            <span key={w} className="col-start-1 row-start-1 invisible whitespace-pre" aria-hidden>{w}</span>
+          ))}
+          <AnimatePresence mode="wait">
+            {wordsOn && (
+              <motion.span key={i} className="col-start-1 row-start-1 whitespace-pre text-white/95"
+                initial={{ opacity: 0, y: 10, filter: "blur(8px)" }}
+                animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+                exit={{ opacity: 0, y: -8, filter: "blur(6px)", transition: { duration: 0.26, ease: OUT } }}
+                transition={{ duration: 0.5, ease: EASE }}>
+                {/* the ANCHOR — one illuminated character to pivot on */}
+                <span className="text-primary" style={{ textShadow: "0 0 18px rgba(160,120,255,0.5)" }}>{word[0]}</span>
+                {word.slice(1)}
+              </motion.span>
+            )}
+          </AnimatePresence>
+        </div>
+        {/* the underline's resting slot (invisible — the live bar lands here) */}
+        <div className="flex items-center justify-center" style={{ height: "0.9em" }}>
+          <div ref={baseRef} className="w-full" style={{ height: 2.5 }} />
+        </div>
+      </div>
+      {/* the live bar — caret ▸ dot (in place) ▸ glide to centre ▸ underline ▸ drop */}
+      {bar && (
+        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+          <motion.div
+            className="rounded-full bg-primary"
+            initial={{ x: bar.x, y: bar.y, width: bar.width, height: bar.height, opacity: 1 }}
+            animate={{ ...bar, opacity: t >= R_LINE ? 0.85 : 1 }}
+            transition={{ type: "spring", stiffness: 190, damping: 26 }}
+            style={{ boxShadow: "0 0 14px rgba(160,120,255,0.35)" }}
+          />
+        </div>
+      )}
     </motion.div>
   );
 }
@@ -458,7 +597,7 @@ export function ModuleIntro() {
     return a;
   }, []);
   const finaleStart = at[last];
-  const totalMax = finaleStart + FT[FT.length - 1] + RSVP_AT[RSVP_AT.length - 1] + 3000;
+  const totalMax = finaleStart + FT[FT.length - 1] + R_WORDS + R_PER * (RSVP_WORDS.length - 1) + 3000;
 
   const [, setFrame] = useState(0);
   const [playing, setPlaying] = useState(true);
