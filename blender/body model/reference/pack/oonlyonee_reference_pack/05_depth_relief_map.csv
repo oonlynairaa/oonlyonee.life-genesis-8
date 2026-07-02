@@ -1,0 +1,16 @@
+region,state,relative_depth,surface_direction,notes
+sternum,recessed,-1.0,vertical,Crisp central structural seam
+linea_alba,recessed,-1.0,vertical,Clean central abdominal seam
+left_pectoral,raised,+1.0,outward_lateral,Large broad plate
+right_pectoral,raised,+1.0,outward_lateral,Mirror of left
+lower_pectoral_arc,recessed,-0.5,curved_lateral,Separates pec from upper abdomen
+rectus_cells,raised,+0.6,forward,Stacked architectural cells
+ab_inscriptions,recessed,-0.7,horizontal,Crisp structural grooves
+external_obliques,neutral_to_raised,+0.3,outward_diagonal,Diagonal side planes
+serratus,alternating,+0.2/-0.2,diagonal,Interlocking teeth
+clavicles,raised,+0.5,lateral,Structural ridge
+deltopectoral_groove,recessed,-0.6,diagonal,Hard boundary
+inguinal_v,recessed,-0.7,downward_medial,Pelvis transition
+spine_center,recessed,-0.5,vertical,Back structural seam
+trapezius,raised,+0.4,outward,Broad upper-back plane
+latissimus,raised,+0.3,downward_lateral,Wide side-back plane

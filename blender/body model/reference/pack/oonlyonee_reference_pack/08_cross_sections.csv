@@ -1,0 +1,9 @@
+section,height_normalized,width_character,depth_character,target_shape
+upper_chest,0.755,broad,moderate,faceted oval with wider front plane
+lower_chest,0.690,moderate,moderate,faceted oval tapering to ribs
+upper_abdomen,0.625,moderate,shallow,flattened faceted oval
+waist,0.555,narrow,shallow,compact faceted oval
+pelvis,0.485,wider,moderate,structural basin / faceted oval
+upper_thigh,0.425,moderate,moderate,rounded triangular-oval
+knee,0.255,narrow,shallow,joint block with patellar front plane
+calf,0.165,moderate,moderate,asymmetric faceted oval tapering downward

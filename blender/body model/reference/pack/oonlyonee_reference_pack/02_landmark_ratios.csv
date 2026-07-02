@@ -1,0 +1,17 @@
+measurement,male_normalized,female_normalized,notes
+total_height,1.000,1.000,Canonical body height
+top_of_head,1.000,1.000,
+chin_height,0.875,0.875,Starting target; refine against approved silhouette
+shoulder_line,0.820,0.815,
+nipple_line,0.720,0.715,
+navel_height,0.565,0.565,
+crotch_height,0.475,0.470,
+knee_center_height,0.255,0.250,
+ankle_height,0.045,0.045,
+shoulder_width,0.255,0.225,Relative to total height
+chest_width,0.205,0.190,
+waist_width,0.155,0.150,
+pelvis_width,0.180,0.195,
+head_width,0.090,0.088,
+hand_length,0.108,0.102,
+foot_length,0.145,0.138,

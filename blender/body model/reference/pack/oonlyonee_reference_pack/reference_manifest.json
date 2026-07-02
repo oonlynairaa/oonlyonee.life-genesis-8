@@ -1,0 +1,23 @@
+{
+  "pack_name": "OonlyOnee.life Anatomical Reference Pack",
+  "version": "1.0",
+  "canonical_references": [
+    "ref_male.png",
+    "ref_female.png"
+  ],
+  "files": [
+    "01_reference_authority.md",
+    "02_landmark_ratios.csv",
+    "03_orthographic_and_silhouette_spec.md",
+    "04_panel_boundary_network.md",
+    "05_depth_relief_map.csv",
+    "06_tessellation_flow.md",
+    "07_density_map.csv",
+    "08_cross_sections.csv",
+    "09_acceptance_checklist.md",
+    "10_claude_master_instruction.md",
+    "README.md",
+    "ref_female.png",
+    "ref_male.png"
+  ]
+}
