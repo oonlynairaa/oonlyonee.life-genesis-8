@@ -208,6 +208,11 @@
   input, textarea, select, [contenteditable] {
     caret-color: transparent;
   }
+  /* No native cursor anywhere — the purple CursorDot is the pointer
+     (the class is applied by the component, fine-pointer devices only). */
+  .dot-cursor, .dot-cursor * {
+    cursor: none !important;
+  }
 }
 
 @layer utilities {

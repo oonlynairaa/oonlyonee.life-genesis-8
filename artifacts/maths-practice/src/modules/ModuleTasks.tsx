@@ -39,7 +39,9 @@ const SEED_ITEMS: TaskItem[] = [
 const newList = (name: string): TaskList =>
   ({ id: uid(), name, items: [], relevance: "once", lastReset: Date.now(), date: Date.now() });
 
-function loadState(): TasksState {
+// exported: the Body module's workout builder writes lists through this same
+// loader so the v1 migration / seed path is never bypassed
+export function loadState(): TasksState {
   try {
     const s = JSON.parse(localStorage.getItem(KEY) ?? "null");
     if (s && Array.isArray(s.lists) && s.lists.length) return s as TasksState;
@@ -349,16 +351,24 @@ export function ModuleTasks() {
               const d = new Date(month.getFullYear(), month.getMonth(), i + 1);
               const k = dayKey(d);
               const isToday = k === todayK, isListDay = k === listK, acts = activity[k] ?? 0;
+              const hasList = state.lists.some(l => dayKey(new Date(l.date)) === k);
               return (
                 <button key={k}
                   onClick={() => pickDay(d)}
-                  title={acts ? `${acts} step${acts > 1 ? "s" : ""} completed` : undefined}
-                  className={`relative h-12 rounded-xl flex flex-col items-center justify-center gap-1 text-xs font-mono transition-colors ${
+                  title={acts ? `${acts} step${acts > 1 ? "s" : ""} completed` : hasList ? undefined : "Start a list for this day"}
+                  className={`group relative h-12 rounded-xl flex flex-col items-center justify-center gap-1 text-xs font-mono transition-colors ${
                     isListDay ? "bg-primary/20 text-foreground"
                     : "text-muted-foreground/70 hover:bg-white/[0.04] hover:text-foreground"} ${
                     isToday ? "ring-1 ring-primary/60" : ""}`}
                 >
-                  {i + 1}
+                  {/* an EMPTY day is just a + — its tasks don't exist yet; the
+                      list is only born when you deliberately press it */}
+                  {hasList ? i + 1 : (
+                    <>
+                      <span className="group-hover:hidden">{i + 1}</span>
+                      <Plus className="hidden group-hover:block w-3.5 h-3.5 text-primary" />
+                    </>
+                  )}
                   {/* activity dot on the bottom of the day */}
                   <span className={`w-1 h-1 rounded-full ${acts ? "bg-primary" : "bg-transparent"}`} />
                 </button>
@@ -367,7 +377,7 @@ export function ModuleTasks() {
           </div>
 
           <div className="text-center text-[10px] font-mono text-muted-foreground/40">
-            dot = steps completed that day · click a day to open its list — empty days start a new one
+            dot = steps completed that day · click a day to open its list — empty days show a + to start one
           </div>
         </div>
       ) : (

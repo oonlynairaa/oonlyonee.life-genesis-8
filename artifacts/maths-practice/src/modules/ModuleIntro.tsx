@@ -12,6 +12,7 @@ import { createPortal } from "react-dom";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { DefaultCaret } from "@/components/DefaultCaret";
 import { getDevMode, onDevModeChange } from "@/lib/devMode";
+import { useCardCentered } from "@/components/CardSlots";
 
 const EASE = [0.16, 1, 0.3, 1] as const;
 const OUT  = [0.4, 0, 1, 1] as const;
@@ -606,19 +607,37 @@ export function ModuleIntro() {
   const [devMode, setDevModeState] = useState(getDevMode);
   useEffect(() => onDevModeChange(setDevModeState), []);
 
+  // When the intro plays out to its end (as the CENTRED card), it hands off:
+  // the app fades this card into the Body module as if they were one module.
+  const centered = useCardCentered();
+  const centeredRef = useRef(centered); centeredRef.current = centered;
+  const completedRef = useRef(false);
+
   // ONE virtual clock drives the whole intro; the scrub bar pauses / seeks it.
   useEffect(() => {
     CLOCK.max = totalMax;
     CLOCK.min = location.hash === "#finale" ? finaleStart : 0;
     CLOCK.t = CLOCK.min;
     CLOCK.playing = true; setPlaying(true);
+    completedRef.current = false;
     (window as unknown as { CLK: typeof CLOCK }).CLK = CLOCK; // DEV: inspect/seek from console
     let raf = 0; let prev = performance.now();
     const loop = () => {
       const now = performance.now();
+      const before = CLOCK.t;
       if (CLOCK.playing) CLOCK.t = Math.min(CLOCK.max, CLOCK.t + (now - prev));
       prev = now;
-      setFrame(f => (f + 1) % 1_000_000);
+      // the handoff fires ONLY on the frame the clock CROSSES max while the
+      // intro is the centred card — a finish that happens off-screen latches
+      // silently (no delayed ejection when the user later revisits the intro)
+      if (!completedRef.current && CLOCK.playing && before < CLOCK.max && CLOCK.t >= CLOCK.max) {
+        completedRef.current = true;
+        CLOCK.playing = false; setPlaying(false);
+        if (centeredRef.current) window.dispatchEvent(new CustomEvent("petra-intro-complete"));
+      }
+      // only re-render while the clock actually MOVES — a finished or paused
+      // intro (it stays mounted as a neighbour card) costs nothing per frame
+      if (CLOCK.t !== before) setFrame(f => (f + 1) % 1_000_000);
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
@@ -630,7 +649,8 @@ export function ModuleIntro() {
   const atFinale = step >= last;
   const finaleT = t - finaleStart;
 
-  const seek = (v: number) => { CLOCK.t = Math.max(0, Math.min(CLOCK.max, v)); CLOCK.playing = false; setPlaying(false); };
+  // seeks must force a frame — the loop no longer re-renders while paused
+  const seek = (v: number) => { CLOCK.t = Math.max(0, Math.min(CLOCK.max, v)); CLOCK.playing = false; setPlaying(false); setFrame(f => (f + 1) % 1_000_000); };
   const play = (p: boolean) => { CLOCK.playing = p; setPlaying(p); };
 
   // Reduced motion: simple honoured-timing crossfade, static purple, no bloom.

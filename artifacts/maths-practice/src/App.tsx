@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
-import { motion, AnimatePresence, useAnimation, Reorder } from "framer-motion";
+import { motion, AnimatePresence, useAnimation, Reorder, LayoutGroup } from "framer-motion";
 import { createPortal } from "react-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -17,6 +17,11 @@ import { logActivity } from "@/lib/activityLog";
 import { onRequestOpenSettings } from "@/lib/settingsEvents";
 import { getDevMode, setDevMode, onDevModeChange } from "@/lib/devMode";
 import { DevMarkup } from "@/components/DevMarkup";
+import { TimeCapsule } from "@/components/TimeCapsule";
+import { CursorDot } from "@/components/CursorDot";
+import { getClockSettings, setClockSettings, type ClockSettings } from "@/lib/clockSettings";
+import { getExplainMode, setExplainMode, onExplainModeChange } from "@/lib/explainMode";
+import { RSVP } from "@/components/RSVP";
 
 // ─── Module Registry ──────────────────────────────────────────────────────────
 import { MathsPractice }             from "@/modules/Maths";
@@ -329,6 +334,14 @@ function SettingsPanel({
   const [devMode, setDevModeState] = useState(getDevMode);
   const toggleDevMode = () => { const v = !devMode; setDevModeState(v); setDevMode(v); };
 
+  // Time capsule — display style + units (the capsule listens live)
+  const [clock, setClock] = useState(getClockSettings);
+  const patchClock = (p: Partial<ClockSettings>) => setClock(setClockSettings(p));
+
+  // Title explainer — RSVP reader or full text
+  const [explain, setExplain] = useState(getExplainMode);
+  const pickExplain = (v: "rsvp" | "text") => { setExplain(v); setExplainMode(v); };
+
   // Task List — the time of day a "daily" list clears its checks (module reads this).
   const [tasksResetTime, setTasksResetTime] = useState(() => localStorage.getItem("petra-tasks-reset-time") || "00:00");
   const updateTasksResetTime = (v: string) => {
@@ -448,6 +461,45 @@ function SettingsPanel({
         <ToggleRow label="Developer mode" hint="Show dev tools like the intro scrub bar" checked={devMode} onToggle={toggleDevMode} />
 
         <div className="border-t border-border/40 my-1" />
+
+        {/* Title explains — how the expanding title presents module descriptions */}
+        <div className="flex flex-col gap-2 py-2.5 px-3 rounded-lg opacity-60 hover:opacity-90 transition-opacity">
+          <span className="text-xs font-semibold font-mono text-muted-foreground">Title explains as</span>
+          <div className="grid grid-cols-2 gap-1 bg-secondary/50 rounded-lg p-1">
+            <SegOpt value="rsvp" current={explain} onSet={() => pickExplain("rsvp")} label="rsvp" />
+            <SegOpt value="text" current={explain} onSet={() => pickExplain("text")} label="full text" />
+          </div>
+        </div>
+
+        <div className="border-t border-border/40 my-1" />
+
+        {/* Time — the top-left time capsule */}
+        <ToggleRow label="Time" hint="Show the time capsule (top-left)" checked={clock.show} onToggle={() => patchClock({ show: !clock.show })} />
+        {clock.show && (
+          <div className="flex flex-col gap-2 py-2 px-3 rounded-lg opacity-60 hover:opacity-90 transition-opacity">
+            <div className="grid grid-cols-2 gap-1 bg-secondary/50 rounded-lg p-1">
+              <SegOpt value="digital" current={clock.mode} onSet={() => patchClock({ mode: "digital" })} label="digital" />
+              <SegOpt value="bars"    current={clock.mode} onSet={() => patchClock({ mode: "bars" })}    label="bars" />
+            </div>
+            {clock.mode === "digital" && (
+              <div className="grid grid-cols-2 gap-1 bg-secondary/50 rounded-lg p-1">
+                <SegOpt value="fill" current={clock.progress} onSet={() => patchClock({ progress: "fill" })} label="fill" />
+                <SegOpt value="rim"  current={clock.progress} onSet={() => patchClock({ progress: "rim" })}  label="rim ⚗" />
+              </div>
+            )}
+            <div className="grid grid-cols-3 gap-1 bg-secondary/50 rounded-lg p-1">
+              {(["h", "m", "s"] as const).map(u => (
+                <button key={u} onClick={() => patchClock({ [u]: !clock[u] })}
+                  className={`flex-1 py-1 text-[10px] font-mono rounded-md transition-all duration-150 ${
+                    clock[u] ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground hover:bg-secondary/60"}`}>
+                  {u}{u}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className="border-t border-border/40 my-1" />
         <SettingsRSVPSection rowClass={rowClass} selectClass={selectClass} />
       </div>
     </motion.div>
@@ -455,44 +507,61 @@ function SettingsPanel({
 }
 
 // ─── Top Toolbar ──────────────────────────────────────────────────────────────
-// hintState: "closed" → "question" (title click shows ?) → "open" (? click shows RSVP)
+// The title capsule IS the explainer: clicking it expands the capsule
+// horizontally and downwards to reveal the module's description — as an RSVP
+// reader or full text (Settings → Title explains). No "?" capsule.
 
 function TopToolbar({
-  moduleLabel, hintState, onTitleClick, onQuestionClick,
+  moduleLabel, description, open, onToggle,
 }: {
-  moduleLabel:     string;
-  hintState:       "closed" | "question" | "open";
-  onTitleClick:    () => void;
-  onQuestionClick: () => void;
+  moduleLabel: string;
+  description: string;
+  open:        boolean;
+  onToggle:    () => void;
 }) {
+  const [mode, setMode] = useState(getExplainMode);
+  useEffect(() => onExplainModeChange(setMode), []);
+  // if the RSVP master toggle is off, the reader renders nothing — fall back
+  // to full text so the description is never an empty flap
+  const { enabled: rsvpEnabled } = useRSVP();
   return (
-    <div className="fixed top-4 left-0 right-0 z-40 flex items-center justify-center px-4 pointer-events-none">
-      <div className="flex items-center gap-2">
-        {/* ? capsule — click it to reveal RSVP in the module */}
-        <AnimatePresence>
-          {hintState !== "closed" && (
-            <motion.button
-              key="question"
-              initial={{ opacity: 0, x: 8, scale: 0.88 }}
-              animate={{ opacity: 1, x: 0, scale: 1 }}
-              exit={{   opacity: 0, x: 8, scale: 0.88 }}
-              transition={{ duration: 0.16, ease: "easeOut" }}
-              onClick={onQuestionClick}
-              className="pointer-events-auto h-[52px] flex items-center bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-full px-3 shadow-[0_4px_24px_rgba(0,0,0,0.35)] hover:bg-background/95 active:scale-[0.97] transition-all duration-150"
+    <div className="fixed top-4 left-0 right-0 z-40 flex items-start justify-center px-4 pointer-events-none">
+      {/* LayoutGroup: the explainer's exit-completion re-render must include
+          the layout-enabled capsule, or the width SNAPS back instead of
+          springing when the flap closes */}
+      <LayoutGroup>
+      <motion.div
+        layout
+        transition={{ layout: { type: "spring", stiffness: 380, damping: 34 } }}
+        style={{ borderRadius: 26 }}
+        className="pointer-events-auto overflow-hidden flex flex-col items-center bg-background/85 backdrop-blur-2xl border border-white/[0.06] shadow-[0_4px_24px_rgba(0,0,0,0.4),0_0_0_1px_rgba(255,255,255,0.03)]"
+      >
+        <button
+          onClick={onToggle}
+          className="h-[52px] flex items-center px-8 hover:bg-white/[0.03] active:scale-[0.98] transition-all duration-150 w-full justify-center"
+        >
+          <span className="text-xs font-semibold text-foreground select-none whitespace-nowrap">{moduleLabel}</span>
+        </button>
+        <AnimatePresence initial={false}>
+          {open && (
+            <motion.div
+              key="explain"
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: "auto", opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+              className="w-[min(78vw,440px)]"
             >
-              <span className="text-xs font-mono text-muted-foreground/50 select-none">?</span>
-            </motion.button>
+              <div className="px-7 pb-5 pt-0.5">
+                {mode === "rsvp" && rsvpEnabled
+                  ? <RSVP text={description} />
+                  : <p className="text-xs leading-relaxed text-muted-foreground/85 text-center">{description}</p>}
+              </div>
+            </motion.div>
           )}
         </AnimatePresence>
-
-        {/* Title capsule — first click shows ?, second click closes */}
-        <button
-          onClick={onTitleClick}
-          className="pointer-events-auto h-[52px] flex items-center bg-background/85 backdrop-blur-2xl border border-white/[0.06] rounded-full px-8 shadow-[0_4px_24px_rgba(0,0,0,0.4),0_0_0_1px_rgba(255,255,255,0.03)] transition-all duration-150 hover:bg-background/95 active:scale-[0.97]"
-        >
-          <span className="text-xs font-semibold text-foreground select-none">{moduleLabel}</span>
-        </button>
-      </div>
+      </motion.div>
+      </LayoutGroup>
     </div>
   );
 }
@@ -810,6 +879,7 @@ function NavCapsule({
   navPosition, setNavPosition,
   cardExpanded, setCardExpanded,
   folders, onDropBin, onDropFolder, onRenameFolder, onRemoveFromFolder,
+  devMode,
 }: {
   activeId:           ModuleId;
   setActiveId:        (id: ModuleId) => void;
@@ -829,6 +899,7 @@ function NavCapsule({
   onDropFolder:       (id: ModuleId) => void;
   onRenameFolder:     (folderId: string, name: string) => void;
   onRemoveFromFolder: (folderId: string, modId: ModuleId) => void;
+  devMode:            boolean;
 }) {
   const [hoveredId,      setHoveredId]      = useState<string | null>(null);
   const [hoveredRect,    setHoveredRect]    = useState<DOMRect | null>(null);
@@ -851,17 +922,29 @@ function NavCapsule({
   // Build ordered nav items: module items + folder icons
   type NavItem =
     | { type: "module"; id: ModuleId; Icon: React.ComponentType<{ className?: string }>; label: string }
-    | { type: "folder"; id: string; folder: FolderDef };
+    | { type: "folder"; id: string; folder: FolderDef }
+    | { type: "pair"; id: ModuleId };   // dev-mode intro+body, shown in ONE capsule
 
   const navItems = useMemo<NavItem[]>(() => {
-    return orderedIds.map(id => {
+    let items = orderedIds.map(id => {
       const mod = MODULES.find(m => m.id === id);
       if (mod && !hiddenIds.includes(mod.id)) return { type: "module" as const, id: mod.id, Icon: mod.Icon, label: mod.label };
       const folder = folders.find(f => f.id === id);
       if (folder) return { type: "folder" as const, id: folder.id, folder };
       return null;
     }).filter(Boolean) as NavItem[];
-  }, [orderedIds, hiddenIds, folders]);
+    // The intro and the Body module read as ONE module: normally the intro has
+    // no nav presence (it plays, then fades into Body). In DEVELOPER MODE they
+    // separate — but share a single grouped capsule in the nav.
+    if (!devMode) {
+      items = items.filter(i => !(i.type === "module" && i.id === "intro"));
+    } else {
+      items = items
+        .filter(i => !(i.type === "module" && i.id === "body"))
+        .map(i => (i.type === "module" && i.id === "intro" ? { type: "pair" as const, id: "intro" as ModuleId } : i));
+    }
+    return items;
+  }, [orderedIds, hiddenIds, folders, devMode]);
 
   // Track pointer during active drag — highlight the bin/folder the pointer is over.
   useEffect(() => {
@@ -890,7 +973,9 @@ function NavCapsule({
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       const delta = Math.sign(e.deltaY || e.deltaX);
-      const mods  = navItems.filter(n => n.type === "module").map(n => n.id as ModuleId);
+      const mods  = navItems.flatMap(n =>
+        n.type === "module" ? [n.id as ModuleId] :
+        n.type === "pair"   ? (["intro", "body"] as ModuleId[]) : []);
       const idx   = mods.indexOf(activeId);
       const next  = Math.max(0, Math.min(mods.length - 1, idx + delta));
       if (next !== idx) setActiveId(mods[next]);
@@ -1171,9 +1256,51 @@ function NavCapsule({
               );
             }
 
+            // ── Dev-mode pair: intro (Z) + Body sharing ONE capsule ──────────
+            if (item.type === "pair") {
+              const seg = (id: ModuleId, Icon: React.ComponentType<{ className?: string }>) => (
+                <button
+                  onClick={() => { if (!isDraggingRef.current) setActiveId(id); }}
+                  data-testid={`nav-${id}`}
+                  className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 transition-all duration-200 ${
+                    activeId === id
+                      ? "bg-primary text-primary-foreground shadow-md shadow-primary/40"
+                      : "text-muted-foreground opacity-50 hover:opacity-100 hover:bg-white/[0.07] hover:text-foreground"}`}
+                >
+                  <JiggleIcon Icon={Icon} />
+                </button>
+              );
+              return (
+                <Reorder.Item
+                  key="intro-body" value={item.id} as="div"
+                  drag={dragAxis} dragMomentum={false} dragConstraints={reorderRef} dragElastic={0.05}
+                  style={{ flexShrink: 0, position: "relative", touchAction: "none", zIndex: isItemDragging ? 999 : 1 }}
+                  whileDrag={{ scale: 1.2, zIndex: 999 }}
+                  transition={{ type: "spring", stiffness: 280, damping: 32, mass: 0.9 }}
+                  onDragStart={() => { isDraggingRef.current = true; setIsDragging(true); setDraggingId(item.id); }}
+                  onDragEnd={() => { setIsDragging(false); setTimeout(() => { isDraggingRef.current = false; }, 60); setDraggingId(null); setOverTarget(null); }}
+                  onMouseEnter={e => { if (!isDraggingRef.current) { setHoveredId(item.id); setHoveredRect((e.currentTarget as HTMLElement).getBoundingClientRect()); } }}
+                  onMouseLeave={onLeave}
+                >
+                  <div className={`flex ${isVertical ? "flex-col" : "flex-row"} items-center gap-0.5 rounded-xl p-0.5 bg-white/[0.04] ring-1 ring-white/[0.08]`}>
+                    {seg("intro", Sparkles)}
+                    {seg("body", PersonStanding)}
+                  </div>
+                </Reorder.Item>
+              );
+            }
+
             // ── Module item ──────────────────────────────────────────────────
-            const { id, Icon } = item;
-            const isActive = activeId === id;
+            const { id } = item;
+            let { Icon } = item;
+            let isActive = activeId === id;
+            if (id === "body" && !devMode) {
+              // the intro and Body are ONE floating card: while the intro
+              // plays, this slot wears the intro's icon, morphing back to the
+              // body icon at the handoff. (The star/sparkles icon is RESERVED
+              // for the future AI-assistant module.)
+              if (activeId === "intro") { Icon = Sparkles; isActive = true; }
+            }
             return (
               <Reorder.Item
                 key={id}
@@ -1289,6 +1416,7 @@ const queryClient = new QueryClient();
 
 function AppInner() {
   const [activeId,       setActiveId]       = useState<ModuleId>("intro");
+  const activeIdRef = useRef(activeId); activeIdRef.current = activeId;
   const [navPosition,    setNavPosition]    = useState<NavPosition>(() => loadLS("petra-nav-position", "bottom"));
   const [cardExpanded,   setCardExpanded]   = useState<boolean>(() => loadLS("petra-card-expanded", false));
   useEffect(() => {
@@ -1309,8 +1437,7 @@ function AppInner() {
   const [settingsOpen,   setSettingsOpen]   = useState(false);
   const [settingsPinned, setSettingsPinned] = useState(() => loadLS("petra-settings-pinned", false));
   const [settingsPos,    setSettingsPos]    = useState<{ x: number; y: number }>({ x: 0, y: 0 });
-  const [hintState, setHintState] = useState<"closed" | "question" | "open">("closed");
-  const hintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [titleOpen, setTitleOpen] = useState(false);
 
   // Keep refs in sync for use inside closures
   const settingsPinnedRef = useRef(settingsPinned);
@@ -1449,28 +1576,9 @@ function AppInner() {
     if (!stored["maths"]) { stored["maths"] = Date.now(); localStorage.setItem(SKILLS_STORAGE_KEY, JSON.stringify(stored)); }
   }, []);
 
-  // ── Hint: title click → "question", ? click → "open" ────────────────────────
-  const toggleHint = useCallback(() => {
-    // title click: closed → show ?, or close if already showing
-    setHintState((s) => s === "closed" ? "question" : "closed");
-    if (hintTimerRef.current) { clearTimeout(hintTimerRef.current); hintTimerRef.current = null; }
-  }, []);
-
-  const openHintContent = useCallback(() => {
-    // ? click: show the RSVP content in the module, start auto-close timer
-    setHintState("open");
-    if (hintTimerRef.current) clearTimeout(hintTimerRef.current);
-    hintTimerRef.current = setTimeout(() => setHintState("closed"), 10000);
-  }, []);
-
-  // Close hint when module changes
-  useEffect(() => {
-    setHintState("closed");
-    if (hintTimerRef.current) { clearTimeout(hintTimerRef.current); hintTimerRef.current = null; }
-  }, [activeId]);
-
-  // Cleanup timer on unmount
-  useEffect(() => () => { if (hintTimerRef.current) clearTimeout(hintTimerRef.current); }, []);
+  // ── Title explainer — the title capsule expands with the module description
+  const toggleTitle = useCallback(() => setTitleOpen(o => !o), []);
+  useEffect(() => { setTitleOpen(false); }, [activeId]);   // collapse on module switch
 
   // Open settings: compute position from nav direction, or restore pinned position
   const openSettings = useCallback(() => {
@@ -1560,7 +1668,20 @@ function AppInner() {
   // direction (their own props are a render stale by the time they leave).
   const lastSeqIdx = useRef(seqIdx);
   const seqJump = seqIdx - lastSeqIdx.current;
-  useEffect(() => { lastSeqIdx.current = seqIdx; }, [seqIdx]);
+  // intro → body handoff CROSSFADES in place (they read as one module); the
+  // flag lives for exactly the render that swaps the cards
+  const fadeNav = useRef(false);
+  useEffect(() => { lastSeqIdx.current = seqIdx; fadeNav.current = false; }, [seqIdx]);
+  useEffect(() => {
+    const done = () => {
+      if (activeIdRef.current !== "intro") return;
+      fadeNav.current = true;
+      setActiveId("body");
+    };
+    window.addEventListener("petra-intro-complete", done);
+    return () => window.removeEventListener("petra-intro-complete", done);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Row geometry — identical for all three cards, so compute it ONCE per render
   // (getComputedStyle forces a style recalc; per-card calls tripled that cost
@@ -1619,7 +1740,7 @@ function AppInner() {
   };
 
   return (
-    <HintContext.Provider value={hintState === "open"}>
+    <HintContext.Provider value={false}>
     <div ref={mainRef} className="h-[100dvh] bg-background overflow-hidden relative">
       <main className="absolute inset-0 overflow-hidden" style={mainStyle}>
         <div ref={stageRef} className="relative h-full">
@@ -1632,7 +1753,7 @@ function AppInner() {
                physically slides from centre to edge (and vice-versa) — nothing
                crossfades. Entering/exiting far cards slide in/out beyond the
                edges. */
-            <AnimatePresence initial={false} custom={seqJump}>
+            <AnimatePresence initial={false} custom={{ jump: seqJump, fade: fadeNav.current }}>
               {([[prevId, -1], [activeId, 0], [nextId, 1]] as Array<[ModuleId | null, -1 | 0 | 1]>)
                 .filter((e): e is [ModuleId, -1 | 0 | 1] => !!e[0] && stageW > 0)
                 .map(([id, role]) => {
@@ -1673,15 +1794,17 @@ function AppInner() {
                       key={id}
                       className="absolute inset-0 flex items-center justify-center px-3 sm:px-6 py-14"
                       style={{ zIndex: isActiveCard ? 10 : 0 }}
-                      custom={seqJump}
+                      custom={{ jump: seqJump, fade: fadeNav.current }}
                       variants={{
-                        enter: (jump: number) => { const s = slideFor(jump); return { x: slotX + s.dir * s.span }; },
-                        exit:  (jump: number) => { const s = slideFor(jump); return { x: slotX + s.exitDir * s.span, opacity: 0.9 }; },
+                        enter: (c: { jump: number; fade: boolean }) =>
+                          c.fade ? { x: slotX, opacity: 0 } : { x: slotX + slideFor(c.jump).dir * slideFor(c.jump).span },
+                        exit: (c: { jump: number; fade: boolean }) =>
+                          c.fade ? { x: slotX, opacity: 0 } : { x: slotX + slideFor(c.jump).exitDir * slideFor(c.jump).span, opacity: 0.9 },
                       }}
                       initial="enter"
-                      animate={{ x: slotX, scale: isActiveCard ? (engaged ? 1 : 0.94) : 1 }}
+                      animate={{ x: slotX, scale: isActiveCard ? (engaged ? 1 : 0.94) : 1, opacity: 1 }}
                       exit="exit"
-                      transition={ROW_SPRING}
+                      transition={{ ...ROW_SPRING, opacity: { duration: 0.55, ease: "easeInOut" } }}
                     >
                       <div className={`relative w-full ${cardExpanded ? "max-w-7xl" : "max-w-5xl"} h-full max-h-[820px] ${isActiveCard ? "" : "pointer-events-none"}`}>
                         {/* purple aura — a diffuse RIM glow hugging the active card's edges (where
@@ -1726,7 +1849,7 @@ function AppInner() {
                             className="group pointer-events-auto absolute inset-0 z-40 rounded-3xl cursor-pointer bg-transparent"
                           >
                             <span
-                              className={`absolute top-1/2 -translate-y-1/2 ${role === -1 ? "right-0 translate-x-1/2" : "left-0 -translate-x-1/2"} flex h-12 w-12 items-center justify-center rounded-full border border-white/15 bg-background/90 shadow-[0_8px_28px_rgba(0,0,0,0.55)] backdrop-blur-xl opacity-80 transition-opacity duration-300 group-hover:opacity-100`}
+                              className={`absolute top-1/2 -translate-y-1/2 ${role === -1 ? "right-0 translate-x-1/2" : "left-0 -translate-x-1/2"} flex h-12 w-12 items-center justify-center rounded-full border border-white/15 bg-background/90 shadow-[0_8px_28px_rgba(0,0,0,0.55)] backdrop-blur-xl transition-opacity duration-300 ${engaged ? "opacity-0" : "opacity-80 group-hover:opacity-100"}`}
                             >
                               <m.Icon className="h-5 w-5 text-white/75" />
                             </span>
@@ -1743,10 +1866,16 @@ function AppInner() {
 
       <TopToolbar
         moduleLabel={active.label}
-        hintState={hintState}
-        onTitleClick={toggleHint}
-        onQuestionClick={openHintContent}
+        description={active.description}
+        open={titleOpen}
+        onToggle={toggleTitle}
       />
+
+      {/* the time — a floating capsule at the top-left, always in view */}
+      <TimeCapsule />
+
+      {/* the pointer is a purple dot (fine-pointer devices) */}
+      <CursorDot />
 
       {/* dev-mode markup layer — floating capsule beside the nav: pen + rubber */}
       {devMode && <DevMarkup />}
@@ -1770,6 +1899,7 @@ function AppInner() {
         onDropFolder={handleDropFolder}
         onRenameFolder={handleRenameFolder}
         onRemoveFromFolder={handleRemoveFromFolder}
+        devMode={devMode}
       />
     </div>
     </HintContext.Provider>

@@ -25,45 +25,81 @@ export const BODY: BodySpec = {
     // jaw → chin, with a forward brow/face plane (z) — not an egg
     // skull profile: rounded occiput behind (back ≈ −27), face plane forward,
     // the jaw and chin stepping ahead of the neck line
-    { id: "head", muscleIds: ["neck"], radial: 14, subdiv: 1, sections: [
+    // density: SMALL triangles (face) — radial/subdiv tuned so ring spacing ≈
+    // chord length → acute isosceles everywhere (tessellation spec)
+    { id: "head", muscleIds: ["neck"], radial: 16, subdiv: 1, sections: [
       S(200,38,2,12,13), S(200,52,4,28,26,1.1), S(200,70,6,36,32,1.15), S(200,90,6,37,33,1.15),
       S(200,106,8,33,28,1.1), S(200,120,10,26,22,1.05), S(200,132,12,18,16), S(200,140,10,12,12) ] },
-    { id: "neck", muscleIds: ["neck"], radial: 14, subdiv: 3, sections: [
-      S(200,138,2,15,13), S(200,148,1,15,13,1.1), S(200,156,0,17,14,1.15), S(200,164,0,24,20,1.2), S(200,170,1,32,26,1.15) ] },
+    { id: "neck", muscleIds: ["neck"], radial: 12, subdiv: 0, sections: [
+      S(200,138,2,15,15), S(200,148,1,15,15,1.1), S(200,156,0,17,16,1.15), S(200,164,0,24,22,1.2), S(200,170,1,32,28,1.15) ] },
     // heroic side profile: the chest projects forward over a flat upper back
     // (front ≈ +41 at the pec line), the waist tucks, and the column reads as
     // an S-curve — z is the ring's CENTRE, rz its fore-aft radius
-    { id: "torso", muscleIds: ["chest","back","abs","obliques","shoulders"], radial: 20, subdiv: 5, sections: [
-      S(200,170,2,56,31,1.15), S(200,182,6,60,34,1.4), S(200,205,8,66,37,1.6), S(200,230,6,62,35,1.55), S(200,255,4,55,31,1.45),
-      S(200,285,2,49,27,1.45), S(200,315,0,45,24,1.4), S(200,335,0,45,24,1.35), S(200,360,1,48,25,1.25), S(200,398,0,53,27,1.15) ] },
-    // glutes curve BACKWARD (centre drifts to −4) — a real posterior chain
-    { id: "pelvis", muscleIds: ["glutes","obliques","abs"], radial: 18, subdiv: 4, sections: [
-      S(200,398,0,53,27,1.15), S(200,410,-3,55,30,1.2), S(200,428,-5,54,30,1.2), S(200,450,-4,49,26,1.1), S(200,470,-3,44,23) ] },
-    // shoulder cap eases in over two sections — a rounded deltoid dome, never a
-    // squared shelf against the torso
-    { id: "upperArm", muscleIds: ["shoulders","biceps","triceps"], mirror: true, radial: 16, subdiv: 5, sections: [
+    // density: LARGE open triangles (chest / abdomen / upper back)
+    { id: "torso", muscleIds: ["chest","back","abs","obliques","shoulders"], radial: 18, subdiv: 1, sections: [
+      S(200,170,2,56,34,1.15), S(200,182,6,60,38,1.4), S(200,205,8,66,42,1.6), S(200,230,6,62,39,1.55), S(200,255,4,55,34,1.45),
+      S(200,285,2,49,30,1.45), S(200,315,0,45,27,1.4), S(200,335,0,45,27,1.35), S(200,360,1,48,28,1.25), S(200,398,0,53,30,1.15) ] },
+    // glutes curve BACKWARD (centre drifts to −5) — a real posterior chain
+    { id: "pelvis", muscleIds: ["glutes","obliques","abs"], radial: 16, subdiv: 0, sections: [
+      S(200,398,0,53,30,1.15), S(200,410,-3,55,33,1.2), S(200,428,-5,54,33,1.2), S(200,450,-4,49,29,1.1), S(200,470,-3,44,26) ] },
+    // density: MEDIUM (deltoids / arms) — shoulder cap eases in over two
+    // sections: a rounded deltoid dome, never a squared shelf against the torso
+    { id: "upperArm", muscleIds: ["shoulders","biceps","triceps"], mirror: true, radial: 12, subdiv: 2, sections: [
       S(247,163,1,15,15,1.2), S(252,174,1,24,23,1.45), S(258,188,1,24,24,1.5), S(266,222,0,21,21,1.6), S(272,262,-2,18,18,1.5), S(276,288,-3,16,16,1.3), S(278,304,-4,14,14,1.15) ] },
-    { id: "forearm", muscleIds: ["forearms"], mirror: true, radial: 16, subdiv: 4, sections: [
+    { id: "forearm", muscleIds: ["forearms"], mirror: true, radial: 10, subdiv: 2, sections: [
       S(278,304,-4,14,14,1.15), S(283,326,-3,17,17,1.45), S(287,352,-2,15,15,1.4), S(291,380,-2,12,12,1.25), S(294,398,-2,10,10,1.1), S(296,410,-2,9,9) ] },
-    // a real hand: broad flat palm, then the finger mass tapering long — not a nub
-    { id: "hand", muscleIds: ["forearms"], mirror: true, radial: 12, subdiv: 3, sections: [
-      S(296,408,-2,9,9), S(298,420,-1,12,7,1.15), S(300,438,0,13,6,1.2), S(301,456,1,12,5,1.15), S(302,470,1,9,4), S(303,480,2,5,3) ] },
+    // density: SMALL (hands) — a broad flat palm to the knuckle line, then FIVE
+    // distinct digits: four fingers (middle longest) and an opposed thumb
+    // anatomical hand ratios (scaled to this frame): breadth ≈ 0.18× shoulder
+    // breadth → palm rx ~15 at the knuckles; palm thickness tapers gently from
+    // the wrist (never thinner than ~60% of it — no blade hands); the four
+    // fingers SPAN the whole knuckle line; the thumb is the thickest digit
+    { id: "hand", muscleIds: ["forearms"], mirror: true, radial: 10, subdiv: 1, sections: [
+      S(296,408,-2,9.5,9.5), S(298,418,-1,12.5,9,1.15), S(300,432,0,15,8.5,1.2), S(301,446,1,14.5,8,1.1) ] },
+    { id: "finger1", muscleIds: ["forearms"], mirror: true, radial: 6, subdiv: 1, sections: [   // index
+      S(293.5,448,2,2.7,2.6), S(293,464,2,2.4,2.3), S(292.5,477,2,2,1.8) ] },
+    { id: "finger2", muscleIds: ["forearms"], mirror: true, radial: 6, subdiv: 1, sections: [   // middle
+      S(299,449,2,2.8,2.7), S(299,467,2,2.5,2.4), S(299,482,2,2.1,1.9) ] },
+    { id: "finger3", muscleIds: ["forearms"], mirror: true, radial: 6, subdiv: 1, sections: [   // ring
+      S(304.5,448,2,2.7,2.5), S(305,465,2,2.4,2.2), S(305.5,479,2,2,1.8) ] },
+    { id: "finger4", muscleIds: ["forearms"], mirror: true, radial: 6, subdiv: 1, sections: [   // pinky
+      S(309.5,446,1,2.3,2.2), S(310.5,459,1,2,1.9), S(311,469,1,1.7,1.5) ] },
+    { id: "thumb", muscleIds: ["forearms"], mirror: true, radial: 6, subdiv: 1, sections: [     // opposed, inward
+      S(291,424,4,3.3,3), S(287.5,437,5,2.9,2.6), S(285,449,5,2.3,2) ] },
     // tapered lead-in (tucked inside the pelvis) rounds the thigh's top —
     // highlighting the quads must never read as a square-topped block.
     // Profile: quads sweep forward, hamstrings hang back off the glute line
-    { id: "thigh", muscleIds: ["quads","hamstrings","glutes"], mirror: true, radial: 18, subdiv: 5, sections: [
-      S(230,392,0,24,24,1.05), S(230,402,-1,35,31,1.3), S(228,440,2,33,29,1.55), S(226,485,5,30,26,1.65), S(225,530,6,27,23,1.6), S(224,568,6,22,19,1.45), S(223,602,6,18,15,1.2) ] },
-    // calf bellies bulge BEHIND the shin line, tapering into the ankle
-    { id: "shank", muscleIds: ["calves"], mirror: true, radial: 16, subdiv: 5, sections: [
-      S(223,602,6,18,15,1.2), S(222,630,-1,21,20,1.55), S(221,662,-2,20,20,1.65), S(220,705,0,16,15,1.45), S(219,752,2,12,11,1.2), S(218,788,2,10,9,1.05), S(218,804,2,9,8) ] },
-    // a real foot, FLAT on the ground: heel behind the ankle, instep arching
-    // down, then the sole rides one level line (y 854→862) out to the toes at
-    // z≈+56. The idle bob plantar-flexes it via the loft's foot-flex (pointed
-    // when elevated, flat when grounded).
-    { id: "foot", muscleIds: ["calves"], mirror: true, radial: 12, subdiv: 3, sections: [
-      S(218,806,0,10,12), S(218,824,5,12,14,1.1), S(218,842,14,12,13,1.15), S(218,854,27,12,11,1.1), S(219,860,40,11,7), S(219,862,52,10,4) ] },
+    // density: LARGE (thighs) — quads sweep forward, hamstrings hang back
+    { id: "thigh", muscleIds: ["quads","hamstrings","glutes"], mirror: true, radial: 14, subdiv: 2, sections: [
+      S(230,392,0,24,27,1.05), S(230,402,-1,35,34,1.3), S(228,440,2,33,32,1.55), S(226,485,5,30,29,1.65), S(225,530,6,27,26,1.6), S(224,568,6,22,22,1.45), S(223,602,6,18,18,1.2) ] },
+    // density: LARGE→MEDIUM (calves) — bellies bulge BEHIND the shin line
+    { id: "shank", muscleIds: ["calves"], mirror: true, radial: 10, subdiv: 2, sections: [
+      S(223,602,6,18,17,1.2), S(222,630,-1,21,22,1.55), S(221,662,-2,20,22,1.65), S(220,705,0,16,17,1.45), S(219,752,2,12,13,1.2), S(218,788,2,10,11,1.05), S(218,804,2,9,10) ] },
+    // a real foot, FLAT on the ground with a NORMAL ARCH: the heel pad plants
+    // (y858), the medial arch lifts (y853), the ball plants again (y858), and
+    // five distinct toes finish the line at the ground. The idle bob
+    // plantar-flexes the whole assembly (pointed when elevated, flat when
+    // grounded).
+    // anatomical foot ratios: breadth ≈ 0.37× foot length → rx ~13-14 through
+    // the midfoot, a substantial heel pad and instep — never a thin wedge
+    { id: "foot", muscleIds: ["calves"], mirror: true, radial: 12, subdiv: 1, sections: [
+      S(218,806,0,10.5,13), S(218,828,1,12,14.5,1.1), S(218,850,2,12.5,13,1.05),
+      S(218,858,4,13,12),         // HEEL contact
+      S(218,853,16,13.5,11,1.05), // ARCH lift
+      S(218,858,30,14,11,1.05),   // BALL contact
+      S(219,861,40,13,7.5) ] },   // forefoot → toes
+    { id: "toe1", muscleIds: ["calves"], mirror: true, radial: 6, subdiv: 1, sections: [   // big toe (medial)
+      S(212.5,858,41,3.6,3.4), S(212,861,50,3.2,3), S(211.5,862,57,2.7,2.3) ] },
+    { id: "toe2", muscleIds: ["calves"], mirror: true, radial: 6, subdiv: 1, sections: [
+      S(218,858,41,2.9,2.8), S(218,861,49,2.6,2.4), S(218,862,55,2.1,1.9) ] },
+    { id: "toe3", muscleIds: ["calves"], mirror: true, radial: 6, subdiv: 1, sections: [
+      S(222.5,858,41,2.7,2.6), S(223,861,48,2.4,2.2), S(223,862,53,2,1.8) ] },
+    { id: "toe4", muscleIds: ["calves"], mirror: true, radial: 6, subdiv: 1, sections: [
+      S(226.5,858,41,2.4,2.3), S(227,860,46,2.1,2), S(227,861,51,1.8,1.5) ] },
+    { id: "toe5", muscleIds: ["calves"], mirror: true, radial: 6, subdiv: 0, sections: [   // little toe
+      S(230,857,40,2.1,2), S(230.5,859,44,1.8,1.7), S(231,860,48,1.5,1.3) ] },
     // trapezius slope — the neck→shoulder ridge the silhouette was missing
-    { id: "trap", muscleIds: ["back"], mirror: true, radial: 10, subdiv: 3, sections: [
+    { id: "trap", muscleIds: ["back"], mirror: true, radial: 8, subdiv: 1, sections: [
       S(212,150,6,8,10,1.15), S(226,157,8,10,12,1.3), S(242,165,6,9,11,1.2), S(253,171,4,7,9) ] },
   ],
   patches: [
@@ -114,13 +150,18 @@ export const BODY: BodySpec = {
   // hamstring and calf heads — the intermuscular map the back was missing
   backPatches: [
     { id: "trapsBack", muscle: "back", dense: true, outline: [[200,150],[213,161],[221,186],[213,226],[200,254],[187,226],[179,186],[187,161]] },
+    { id: "rhomboidBack", muscle: "back", mirror: true, outline: [[204,168],[216,176],[218,196],[208,204],[203,186]] },
+    { id: "infraspinatusBack", muscle: "back", mirror: true, dense: true, outline: [[218,182],[240,190],[246,208],[236,220],[222,214],[216,196]] },
     { id: "latBack", muscle: "back", mirror: true, dense: true, outline: [[221,202],[247,215],[253,239],[243,280],[224,306],[213,282],[215,241]] },
     { id: "erectorBack", muscle: "back", mirror: true, outline: [[205,258],[212,263],[214,326],[211,386],[204,382],[203,321]] },
+    { id: "lumbarBack", muscle: "back", outline: [[200,330],[214,344],[208,376],[200,396],[192,376],[186,344]] },
     { id: "rearDeltBack", muscle: "shoulders", mirror: true, dense: true, outline: [[247,173],[266,181],[275,199],[269,217],[254,212],[246,191]] },
     { id: "tricepsBack", muscle: "triceps", mirror: true, dense: true, outline: [[261,221],[275,229],[279,257],[271,287],[261,283],[257,251]] },
+    { id: "gluteMedBack", muscle: "glutes", mirror: true, outline: [[209,398],[228,401],[236,412],[227,420],[212,413]] },
     { id: "gluteBack", muscle: "glutes", mirror: true, dense: true, outline: [[204,405],[231,411],[243,429],[241,456],[223,471],[206,467],[201,437]] },
     { id: "hamBack", muscle: "hamstrings", mirror: true, dense: true, outline: [[213,481],[233,487],[237,529],[229,583],[218,587],[210,531]] },
     { id: "calfBack", muscle: "calves", mirror: true, dense: true, outline: [[211,617],[229,623],[235,660],[227,699],[216,703],[208,659]] },
+    { id: "soleusBack", muscle: "calves", mirror: true, outline: [[213,700],[224,704],[226,740],[218,760],[211,738]] },
     { id: "forearmBack", muscle: "forearms", mirror: true, outline: [[279,313],[292,329],[295,357],[289,383],[283,360],[279,335]] },
   ],
   seams: [
@@ -138,7 +179,7 @@ const HIP_Y = 400, SPLAY = 0.11;
 const splayX = (x: number, y: number) =>
   y <= HIP_Y ? x : x + Math.sign(x - 200) * SPLAY * (y - HIP_Y);
 {
-  const LEG_TUBES = new Set(["thigh", "shank", "foot"]);
+  const LEG_TUBES = new Set(["thigh", "shank", "foot", "toe1", "toe2", "toe3", "toe4", "toe5"]);
   const LEG_MUSCLES = new Set<MuscleId>(["glutes", "quads", "hamstrings", "calves"]);
   BODY.tubes.forEach(t => { if (LEG_TUBES.has(t.id)) t.sections = t.sections.map(s => ({ ...s, x: splayX(s.x, s.y) })); });
   BODY.patches.forEach(p => { if (LEG_MUSCLES.has(p.muscle)) p.outline = p.outline.map(([x, y]) => [splayX(x, y), y]); });
@@ -147,6 +188,24 @@ const splayX = (x: number, y: number) =>
     .filter(([a, b]) => !(a[0] === 200 && b[0] === 200 && a[1] > HIP_Y))  // legs no longer meet between the knees
     .map(seam => seam.map(([x, y]) => [splayX(x, y), y] as [number, number]));
 }
+
+// ── The heart — a REAL one ─────────────────────────────────────────────────────
+// A small anatomical heart lofted in the same wireframe language: the
+// ventricular mass tilting to its apex, capped by the atria, the aortic arch
+// curling over the top, the pulmonary trunk crossing it. For NOW it sits
+// STATIONARY in the middle of the chest — when the Organs category joins the
+// Muscular capsule it will move to its natural left-side seat and rotate with
+// the body. Dense small triangles — organ-grade intricacy per the spec.
+export const HEART_TUBES: Tube[] = [
+  { id: "ventricles", muscleIds: ["chest"], radial: 9, subdiv: 1, sections: [
+    S(196,209,22,5.5,4.5), S(199,215,24,9,7.5), S(202,223,23,8.5,7), S(205,230,20,5,4), S(207,234,18,2,1.6) ] },
+  { id: "atria", muscleIds: ["chest"], radial: 8, subdiv: 1, sections: [
+    S(194,205,21,4,3.4), S(196,209,22,6.2,5) ] },
+  { id: "aorta", muscleIds: ["chest"], radial: 6, subdiv: 1, sections: [
+    S(197,204,22,2.6,2.2), S(195,200,21,2.4,2), S(191,198,19,2.2,1.9), S(188,201,18,2,1.7) ] },
+  { id: "pulmonary", muscleIds: ["chest"], radial: 6, subdiv: 1, sections: [
+    S(200,206,24,2.2,1.9), S(203,202,25,2,1.7) ] },
+];
 
 // ── Face detail (both sexes) ───────────────────────────────────────────────────
 // Bald, universal features rendered as plain front-facing seam lines. A broad
@@ -191,7 +250,7 @@ const femX = (x: number, y: number) => 200 + (x - 200) * femScale(y);
 
 // the hip-widening band must not bleed into the arms (the hands cross the same
 // heights) — arm tubes take the narrowing but never widen past the male frame
-const ARM_TUBES = new Set(["upperArm", "forearm", "hand"]);
+const ARM_TUBES = new Set(["upperArm", "forearm", "hand", "finger1", "finger2", "finger3", "finger4", "thumb"]);
 function deriveFemale(src: BodySpec): BodySpec {
   const tubes = src.tubes.map(t => ({
     ...t,
@@ -207,7 +266,7 @@ function deriveFemale(src: BodySpec): BodySpec {
   }));
   // chest — two soft forward domes proud of the (heroic) pec plane at ≈ +41
   tubes.push({
-    id: "breast", muscleIds: ["chest"], mirror: true, radial: 12, subdiv: 3, sections: [
+    id: "breast", muscleIds: ["chest"], mirror: true, radial: 10, subdiv: 1, sections: [
       S(226, 202, 28, 7, 8),
       S(230, 216, 36, 14, 15, 1.3),
       S(231, 232, 38, 16, 16, 1.35),

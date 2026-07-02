@@ -19,16 +19,18 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { useState, useRef, useCallback, useEffect } from "react";
-import { ZoomIn, ZoomOut, RotateCcw, RotateCw, Crosshair } from "lucide-react";
+import { ZoomIn, ZoomOut, RotateCcw, RotateCw, Crosshair, Hand, ChevronLeft, ChevronRight, ChevronUp, ChevronDown } from "lucide-react";
 import { CardSlot, useCardEngaged, useCardCentered } from "@/components/CardSlots";
+import { loadState as loadTasksState } from "@/modules/ModuleTasks";
 import { MUSCLES, MUSCLE_ICONS, type MuscleId } from "@/modules/anatomyData";
-import { BODIES, type BodySpec, type Section, type Tube, type Patch } from "@/modules/anatomyData";
+import { BODIES, HEART_TUBES, type BodySpec, type Section, type Tube, type Patch } from "@/modules/anatomyData";
 
 type Sex = keyof typeof BODIES;
 const SEXES = Object.keys(BODIES) as Sex[];
 
 const W = 400, H = 900, CX = 200, CY = 460;
 const TAU = Math.PI * 2;
+const GROUND_Y = 872, FEET_Y = 866;   // the floor line and the soles, at 1× zoom
 
 // floating-chrome capsule chrome — same recipe as ModuleTasks
 const CAPSULE = "bg-background/85 backdrop-blur-2xl border border-white/[0.07] shadow-[0_4px_24px_rgba(0,0,0,0.4)]";
@@ -63,25 +65,39 @@ const mirrorTube = (t: Tube): Tube => ({
 interface RPt { sx: number; sy: number; d: number; }
 const DEPTH_NORM = 55; // world units → full front/back tier spread
 
-// deterministic organic jitter — a REGULAR loft grid triangulates into
-// right-angle ladders, which reads as a machined humanoid. Every ring gets an
-// antiprism half-step twist and every vertex a stable pseudo-random angular +
-// radial wobble, so every triangle in the mesh is SCALENE (no right angles,
-// nothing close) and the surface reads organic. Deterministic (hash of ring ×
-// vertex), so the mesh is identical every frame and both mirror sides agree.
-const jit = (i: number, j: number, k: number) => {
-  const n = Math.sin(i * 127.1 + j * 311.7 + k * 74.7) * 43758.5453;
-  return n - Math.floor(n) - 0.5;
-};
-
-function loft(t: Tube, phi: number, footFlex = 0): RPt[][] {
+// ── Tessellation (per the OonlyOnee.life wireframe spec) ──────────────────────
+// The mesh is built EXCLUSIVELY from acute isosceles triangles: every ring is
+// offset half a step from its neighbour (antiprism), so each triangle has its
+// base on one ring and its apex centred over it — the two slanted sides are
+// equal by construction. No jitter, no randomness: the network reads
+// engineered, not decimated. Acuteness comes from tuning each tube's ring
+// spacing to its chord length (radial/subdiv in the body spec — large open
+// triangles on the torso and thighs, small ones on the face, hands and feet),
+// and density transitions ride the authored sections so they stay gradual.
+function loft(t: Tube, phi: number, footFlex = 0, armRise = 0): RPt[][] {
   let secs = t.sections;
   if (secs.length < 2) return [];
-  // plantar flexion — while the body is ELEVATED (idle bob) the feet point:
-  // sole points drop in proportion to how far forward they sit; grounded, the
-  // sole lies flat on its authored level line
-  if (footFlex > 0 && t.id === "foot") {
+  // ELEVATION animates the extremities.
+  // Feet: plantar flexion — sole points drop in proportion to how far forward
+  // they sit (pointed in the air, flat on the ground).
+  if (footFlex > 0 && (t.id === "foot" || t.id.startsWith("toe"))) {
     secs = secs.map(s => ({ ...s, y: s.y + footFlex * s.z * 0.28 }));
+  }
+  // Arms: RISING opens them outward and upward — palms turned open to the
+  // viewer — the spread proportional to how far the body has risen, and the
+  // armpit angle NEVER exceeding 75°. The shoulder stays welded to the torso
+  // (the rotation blends in over the first ~34 units below the pivot).
+  if (armRise > 0 && (t.id === "upperArm" || t.id === "forearm" || t.id === "hand" || t.id.startsWith("finger") || t.id === "thumb")) {
+    const side = secs[0].x >= CX ? 1 : -1;
+    const Px = side > 0 ? 252 : W - 252, Py = 174;
+    const thMax = armRise * (75 * Math.PI / 180);
+    secs = secs.map(s => {
+      const anchor = Math.min(1, Math.max(0, (s.y - Py) / 34));
+      const th = thMax * anchor;
+      const c = Math.cos(th), sn = Math.sin(th);
+      const dx = s.x - Px, dy = s.y - Py;
+      return { ...s, x: Px + dx * c + side * dy * sn, y: Py - side * dx * sn + dy * c };
+    });
   }
   const dense: Section[] = [];
   const sub = Math.max(0, t.subdiv ?? 0);
@@ -92,17 +108,28 @@ function loft(t: Tube, phi: number, footFlex = 0): RPt[][] {
   dense.push(secs[secs.length - 1]);
   const N = Math.max(6, t.radial ?? 14);
   const cosF = Math.cos(phi), sinF = Math.sin(phi);
+  // ring-orientation CONTINUITY down the tube: a non-monotonic profile (the
+  // foot's heel→arch→ball dip) can make the screen-plane axis degenerate or
+  // reverse — inherit the previous ring's perpendicular when the axis
+  // vanishes, and never let it flip 180° ring-to-ring (that produced a
+  // collapsed ring + bowtie crossing at the instep)
+  let lpx = 0, lpy = 0;
   return dense.map((sec, idx) => {
     const prev = dense[Math.max(0, idx - 1)], next = dense[Math.min(dense.length - 1, idx + 1)];
     let ax = next.x - prev.x, ay = next.y - prev.y;
-    const al = Math.hypot(ax, ay) || 1; ax /= al; ay /= al;
-    const px = -ay, py = ax;            // perpendicular to axis, in the screen plane
-    const twist = (idx % 2) * 0.5;      // antiprism offset — kills the ladder grid
+    const al = Math.hypot(ax, ay);
+    let px: number, py: number;
+    if (al < 1e-6) { px = lpx; py = lpy; }
+    else {
+      ax /= al; ay /= al; px = -ay; py = ax;
+      if (px * lpx + py * lpy < 0) { px = -px; py = -py; }
+    }
+    lpx = px; lpy = py;
+    const twist = (idx % 2) * 0.5;      // antiprism offset — the isosceles generator
     const ring: RPt[] = [];
     for (let j = 0; j < N; j++) {
-      const th = ((j + twist + jit(idx, j, 1) * 0.34) / N) * Math.PI * 2;
-      const rr = 1 + jit(idx, j, 2) * 0.09;   // ±4.5% radial wobble
-      const c = Math.cos(th) * rr, si = Math.sin(th) * rr;
+      const th = ((j + twist) / N) * Math.PI * 2;
+      const c = Math.cos(th), si = Math.sin(th);
       // world-space point on the elliptical cross-section
       const wx = sec.x + sec.rx * c * px;
       const wy = sec.y + sec.rx * c * py;
@@ -145,7 +172,7 @@ const TIER_SW = [0.32, 0.36, 0.44, 0.52, 0.62];   // stroke width per tier
 // at a given turntable angle. Called once for the initial render and imperatively
 // per frame while spinning (the paths' d attributes are patched in place).
 interface MeshGroup { muscle: MuscleId; tiers: string[]; }
-function buildMesh(phi: number, body: BodySpec, footFlex = 0): MeshGroup[] {
+function buildMesh(phi: number, body: BodySpec, footFlex = 0, armRise = 0): MeshGroup[] {
   const byMuscle = new Map<MuscleId, string[]>();
   const add = (m: MuscleId, tier: number, e: Edge) => {
     if (!byMuscle.has(m)) byMuscle.set(m, Array(TIERS).fill(""));
@@ -156,7 +183,7 @@ function buildMesh(phi: number, body: BodySpec, footFlex = 0): MeshGroup[] {
   body.tubes.forEach(t => { tubes.push(t); if (t.mirror) tubes.push(mirrorTube(t)); });
   tubes.forEach(t => {
     const m = (t.muscleIds[0] ?? "abs") as MuscleId;
-    tubeEdges(loft(t, phi, footFlex)).forEach(e => add(m, tierOf((e[0].d + e[1].d) / 2), e));
+    tubeEdges(loft(t, phi, footFlex, armRise)).forEach(e => add(m, tierOf((e[0].d + e[1].d) / 2), e));
   });
   return [...byMuscle.entries()].map(([muscle, tiers]) => ({ muscle, tiers }));
 }
@@ -202,13 +229,30 @@ const seamPath = (body: BodySpec, face: boolean) =>
     .filter(s => (s[0][1] < FACE_Y && s[1][1] < FACE_Y) === face)
     .map(s => `M${s[0][0]} ${s[0][1]}L${s[1][0]} ${s[1][1]}`).join("");
 
+// the heart's wireframe at a given turntable angle — same loft, same isosceles
+// language, rebuilt per frame so it turns inside the chest with the body
+function buildHeart(phi: number): string {
+  let d = "";
+  HEART_TUBES.forEach(t => tubeEdges(loft(t, phi)).forEach(e => {
+    d += `M${e[0].sx.toFixed(1)} ${e[0].sy.toFixed(1)}L${e[1].sx.toFixed(1)} ${e[1].sy.toFixed(1)}`;
+  }));
+  return d;
+}
+const HEART_D0 = buildHeart(0);
+
 // ── Component ─────────────────────────────────────────────────────────────────
 interface ViewState { scale: number; tx: number; ty: number; }
 const INIT: ViewState = { scale: 1, tx: 0, ty: 0 };
 const clamp = (s: number) => Math.max(0.45, Math.min(7, s));
-// pan bound — the model can never be dragged far enough to leave the stage
-// (range grows with zoom so a magnified head/foot is still reachable)
-const clampTy = (ty: number, s: number) => Math.max(-300 * s, Math.min(300 * s, ty));
+// pan bounds — upward, any part of the body (crown → toes) can be centred
+// while part of the model always stays in view. Downward, the GROUND IS SOLID:
+// at overview zoom the feet stop AT the floor line — the model cannot be
+// pushed through it. (Zoomed in past ~1.05× navigation is free; the shadow
+// fades away once the frame leaves the floor.)
+const clampTy = (ty: number, s: number) => {
+  const down = s <= 1.05 ? Math.max(0, 412 - 406 * s) : 430 * s;
+  return Math.max(-430 * s, Math.min(down, ty));
+};
 
 // world-space bbox per muscle (patch outlines, mirrors included) → the view a
 // selection zooms to: region centred in the viewport with breathing room.
@@ -300,30 +344,54 @@ export function AnatomyBody() {
   const backRef   = useRef<SVGGElement>(null);
   const bobRef    = useRef<SVGGElement>(null);
   const shadowRef = useRef<SVGEllipseElement>(null);
+  const heartRef  = useRef<SVGPathElement>(null);
   const bobVal   = useRef(0);
   const degRef   = useRef<HTMLSpanElement>(null);
 
+  // mesh path elements, cached once per mount (querySelector per tier per
+  // frame was ~75 DOM lookups every frame of the idle tour) — rebuilt lazily
+  // if React ever recreates the paths
+  const pathCache = useRef<Map<string, Element>>(new Map());
   const applyRotation = useCallback(() => {
     const svg = svgRef.current; if (!svg) return;
     const phi = rotRef.current;
-    // elevation (bob up = negative translate) points the toes
-    const flex = Math.min(1, Math.max(0, -bobVal.current / BOB_AMP));
-    buildMesh(phi, bodyRef.current, flex).forEach(g => g.tiers.forEach((d, t) => {
-      const el = svg.querySelector(`[data-mesh="${g.muscle}-${t}"]`);
+    // TOTAL elevation above the floor — bob, pan and zoom folded into one
+    // scale-free measure. A small rise points the toes almost immediately;
+    // the arms open gradually with height, reaching their full (≤75°) spread
+    // only on a real lift.
+    const v = viewRef.current;
+    const groundScreen = CY + (GROUND_Y - CY) * v.scale;
+    const feetScreen = (CY + v.ty) + v.scale * (FEET_Y - CY + bobVal.current);
+    const above = (groundScreen - feetScreen) / v.scale;
+    const flex = Math.min(1, Math.max(0, (above - 7) / 6));
+    const armRise = Math.min(1, Math.max(0, (above - 7) / 55));
+    const cache = pathCache.current;
+    const probe = cache.values().next().value as Element | undefined;
+    if (!probe || !probe.isConnected) {
+      cache.clear();
+      svg.querySelectorAll("[data-mesh]").forEach(el => cache.set(el.getAttribute("data-mesh")!, el));
+    }
+    buildMesh(phi, bodyRef.current, flex, armRise).forEach(g => g.tiers.forEach((d, t) => {
+      const el = cache.get(`${g.muscle}-${t}`);
       if (el) el.setAttribute("d", d || "M0 0");
     }));
+    // detail overlays are FLAT projections — they must be fully gone by ~63°
+    // of rotation (or they float beside the silhouette) AND they fade out as
+    // the arms rise (the patches can't follow the opened-arm pose)
     const front = frontRef.current;
     if (front) {
-      const f = Math.max(0, Math.cos(phi)) ** 1.6;   // front detail only faces forward
+      const f = Math.max(0, (Math.cos(phi) - 0.45) / 0.55) ** 1.6 * (1 - armRise);
       front.style.opacity = String(f);
       front.style.pointerEvents = f < 0.25 ? "none" : "";
     }
     const back = backRef.current;
     if (back) {
-      const b = Math.max(0, -Math.cos(phi)) ** 1.6;  // rear detail only faces away
+      const b = Math.max(0, (-Math.cos(phi) - 0.45) / 0.55) ** 1.6 * (1 - armRise);
       back.style.opacity = String(b);
       back.style.pointerEvents = b < 0.25 ? "none" : "";
     }
+    // the heart stays STATIONARY (front-facing, mid-chest) for now — it takes
+    // its natural left seat and turns with the body once Organs arrives
     if (degRef.current) {
       const deg = Math.round(((phi * 180 / Math.PI) % 360 + 360) % 360);
       degRef.current.textContent = `${deg}°`;
@@ -335,18 +403,21 @@ export function AnatomyBody() {
     requestAnimationFrame(() => { applyPending.current = false; applyRotation(); });
   }, [applyRotation]);
   // The GROUND is fixed to the stage: the shadow never moves — it only grows
-  // and shrinks with how far the feet actually are from the ground line on
-  // screen (bob, pan and zoom all included).
-  const GROUND_Y = 872, FEET_Y = 866;
+  // and shrinks with how far the feet actually are above it.
   const updateShadow = useCallback(() => {
     const sh = shadowRef.current; if (!sh) return;
     const v = viewRef.current;
+    // the floor is solid against PANNING but recedes naturally with ZOOM —
+    // moving out of the way at exactly the zoom rate, returning on zoom-out
+    const ground = CY + (GROUND_Y - CY) * v.scale;
     const feetScreen = (CY + v.ty) + v.scale * (FEET_Y - CY + bobVal.current);
-    const e = Math.max(0, GROUND_Y - feetScreen);          // px of daylight under the feet
-    const k = Math.max(0.12, 1 - e / 240);
+    const above = Math.max(0, (ground - feetScreen) / v.scale);   // daylight (scale-free)
+    const below = Math.max(0, (feetScreen - ground) / v.scale);   // sunk past the floor (down-pan)
+    sh.setAttribute("cy", ground.toFixed(1));
+    const k = Math.max(0.12, 1 - above / 120);
     sh.setAttribute("rx", (84 * v.scale * k).toFixed(1));
     sh.setAttribute("ry", (7 * Math.max(0.6, Math.min(1.6, v.scale)) * k).toFixed(2));
-    sh.setAttribute("opacity", Math.max(0, 0.13 * (1 - e / 300)).toFixed(3));
+    sh.setAttribute("opacity", (Math.max(0, 0.13 * (1 - above / 150)) * Math.max(0, 1 - below / 60)).toFixed(3));
   }, []);
   const setBob = useCallback((y: number) => {
     bobVal.current = y;
@@ -380,16 +451,20 @@ export function AnatomyBody() {
     cancelAnimationFrame(viewRaf.current); viewRaf.current = 0;
   }, [stopRotMotion]);
 
-  // preview tour — gentle y-axis bob + continuous 360° turntable rotation
+  // preview tour — gentle y-axis bob + continuous 360° turntable rotation.
+  // The bob (a cheap transform) runs every frame; the mesh REBUILD (the
+  // expensive part) runs at ~30Hz — indistinguishable at this tour speed,
+  // and it halves the ambient CPU cost.
   const startIdle = useCallback(() => {
     stopRotMotion();
-    let last = performance.now(), phase = 0;
+    let last = performance.now(), phase = 0, meshAcc = 1;
     const step = (now: number) => {
       const dt = Math.min(0.05, (now - last) / 1000); last = now;
       phase += dt;
       rotRef.current = (rotRef.current + IDLE_SPEED * dt) % TAU;
       setBob(Math.sin(phase * BOB_HZ * TAU) * BOB_AMP);
-      applyRotation();
+      meshAcc += dt;
+      if (meshAcc >= 1 / 32) { meshAcc = 0; applyRotation(); }
       animRaf.current = requestAnimationFrame(step);
     };
     animRaf.current = requestAnimationFrame(step);
@@ -454,7 +529,9 @@ export function AnatomyBody() {
   }, [applyRotation, setBob, stopAllMotion]);
 
   // ── zoom tween — eases the view to a target (selection zoom / zoom-out) ──────
-  useEffect(() => { viewRef.current = view; updateShadow(); }, [view, updateShadow]);
+  // pan/zoom change the feet's height above the floor → the shadow AND the
+  // extremities' dangle (scheduleApply coalesces the mesh rebuild per frame)
+  useEffect(() => { viewRef.current = view; updateShadow(); scheduleApply(); }, [view, updateShadow, scheduleApply]);
   const tweenView = useCallback((to: ViewState, dur = 700) => {
     cancelAnimationFrame(viewRaf.current);
     const from = { ...viewRef.current };
@@ -506,23 +583,24 @@ export function AnatomyBody() {
       setSelected(s => (s === m ? null : m));
     }
   };
-  // finalize: write a dated list straight into the Task List module's store
+  // finalize: write a dated list into the Task List module's store — through
+  // the module's OWN loader, so its migration/seed path is never bypassed
+  const sentTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(sentTimer.current), []);
   const sendWorkout = (d: Date) => {
-    const KEY = "petra-tasks-v2";
-    let s: { lists: unknown[]; activeId: string };
-    try { s = JSON.parse(localStorage.getItem(KEY) ?? "null") ?? { lists: [], activeId: "" }; }
-    catch { s = { lists: [], activeId: "" }; }
-    if (!Array.isArray(s.lists)) s = { lists: [], activeId: "" };
+    if (workoutSet.size === 0) { setPickingDay(false); return; }   // nothing selected — nothing to send
+    const s = loadTasksState();
     const name = `Workout — ${d.toLocaleString("en", { month: "short" })} ${d.getDate()}`;
     const items = MUSCLES.filter(m => workoutSet.has(m.id))
       .map(m => ({ id: crypto.randomUUID(), text: `Train ${m.label}`, done: false }));
-    const list = { id: crypto.randomUUID(), name, items, relevance: "once", lastReset: Date.now(), date: d.getTime() };
-    s.lists = [...s.lists, list]; s.activeId = list.id;
-    localStorage.setItem(KEY, JSON.stringify(s));
+    const list = { id: crypto.randomUUID(), name, items, relevance: "once" as const, lastReset: Date.now(), date: d.getTime() };
+    const next = { ...s, lists: [...s.lists, list], activeId: list.id };
+    localStorage.setItem("petra-tasks-v2", JSON.stringify(next));
     window.dispatchEvent(new CustomEvent("petra-tasks-refresh"));   // a mounted Task List re-reads live
     setPickingDay(false); setWorkout(false); setWorkoutSet(new Set());
     setSentMsg(`${name} → Task List`);
-    window.setTimeout(() => setSentMsg(null), 2800);
+    window.clearTimeout(sentTimer.current);
+    sentTimer.current = window.setTimeout(() => setSentMsg(null), 2800);
   };
   // the next seven days — enough to plan a split without a full calendar
   const dayOptions = () => Array.from({ length: 7 }, (_, i) => {
@@ -601,7 +679,9 @@ export function AnatomyBody() {
     <div className="flex h-full w-full select-none" style={{ background: "#070709" }}>
       <style>{`@keyframes anatomy-breath{0%,100%{opacity:.3}50%{opacity:.9}}.anatomy-breath{animation:anatomy-breath 2.8s ease-in-out infinite}
 @keyframes anatomy-heartbeat{0%,100%{transform:scale(1)}8%{transform:scale(1.09)}16%{transform:scale(1)}24%{transform:scale(1.055)}36%{transform:scale(1)}}
-.anatomy-heart{animation:anatomy-heartbeat 1.5s ease-in-out infinite;transform-box:fill-box;transform-origin:center}`}</style>
+.anatomy-heart{animation:anatomy-heartbeat 1.5s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+@keyframes anatomy-sway{0%,100%{transform:translateX(-6px)}50%{transform:translateX(6px)}}
+.anatomy-sway{animation:anatomy-sway 2.2s ease-in-out infinite}`}</style>
 
       {/* ── Model + category selectors — floating capsules above the card, top-right ── */}
       <CardSlot slot="top-right">
@@ -622,6 +702,12 @@ export function AnatomyBody() {
               {c.label}
             </button>
           ))}
+          {/* Organs — coming soon (the heart moves to its natural left seat
+              and rotates with the body when this goes live) */}
+          <button disabled title="Organs — coming soon"
+            className="px-3.5 py-1.5 rounded-full text-xs font-mono text-muted-foreground/35 cursor-not-allowed whitespace-nowrap">
+            Organs · soon
+          </button>
         </div>
       </CardSlot>
 
@@ -672,7 +758,7 @@ export function AnatomyBody() {
       {workout && (
         <CardSlot slot="bottom-right">
           {pickingDay ? (
-            <div className={`flex items-center gap-1 rounded-full p-1 ${CAPSULE} ${chrome}`}>
+            <div inert={muted} className={`flex items-center gap-1 rounded-full p-1 ${CAPSULE} ${chrome}`}>
               {dayOptions().map((d, i) => (
                 <button key={d.getTime()} onClick={() => sendWorkout(d)}
                   className="px-2.5 py-1.5 rounded-full text-[11px] font-mono whitespace-nowrap text-muted-foreground/70 hover:text-primary-foreground hover:bg-primary transition-colors">
@@ -741,13 +827,13 @@ export function AnatomyBody() {
                 />
               )))}
 
-              {/* the heart — a faint purple pulse near the axis of the chest,
-                  beating at ALL times (CSS-driven, independent of any rAF loop)
-                  and visible from every angle */}
-              <g className="anatomy-heart" opacity={0.32}>
-                <path
-                  d="M208 216.5 C205.5 210.5 197 211 197 217.2 C197 222.6 203.2 226.4 208 231.5 C212.8 226.4 219 222.6 219 217.2 C219 211 210.5 210.5 208 216.5 Z"
-                  fill="hsl(262 85% 66%)" stroke="hsl(262 90% 76%)" strokeWidth={0.6} />
+              {/* the heart — a REAL anatomical heart in the same wireframe
+                  language (ventricles, atria, aortic arch, pulmonary trunk),
+                  faint purple, beating at ALL times (CSS-driven) and turning
+                  inside the chest with the body */}
+              <g className="anatomy-heart" opacity={0.34}>
+                <path ref={heartRef} d={HEART_D0}
+                  stroke="hsl(262 85% 68%)" strokeWidth={0.5} fill="none" />
               </g>
 
               {/* front-facing detail — patches, seams, labels, hit-areas. Fades away
@@ -863,12 +949,28 @@ export function AnatomyBody() {
           ) : null;
         })()}
 
-        {/* Footer hint */}
-        <div className="text-center pb-3 flex-shrink-0">
-          <span className="text-[10px] tracking-wide" style={{ color: "rgba(255,255,255,0.32)" }}>
-            {focus ? MUSCLES.find(m => m.id === focus)?.label : "Drag to spin 360°  ·  Pinch to zoom  ·  Double tap to reset"}
-          </span>
+        {/* Footer — just the focused muscle's name; no instructional hint */}
+        <div className="text-center pb-3 flex-shrink-0 min-h-[26px]">
+          {focus && (
+            <span className="text-[10px] tracking-wide" style={{ color: "rgba(255,255,255,0.32)" }}>
+              {MUSCLES.find(m => m.id === focus)?.label}
+            </span>
+          )}
         </div>
+
+        {/* preview gesture — a swaying hand ringed by chevrons: swipe, grab,
+            and pan up/down */}
+        {!engaged && (
+          <div className="pointer-events-none absolute bottom-7 inset-x-0 flex flex-col items-center gap-0.5" style={{ color: "rgba(255,255,255,0.38)" }}>
+            <ChevronUp className="w-3.5 h-3.5" />
+            <div className="flex items-center gap-2.5">
+              <ChevronLeft className="w-4 h-4" />
+              <Hand className="w-5 h-5 anatomy-sway" />
+              <ChevronRight className="w-4 h-4" />
+            </div>
+            <ChevronDown className="w-3.5 h-3.5" />
+          </div>
+        )}
       </div>
     </div>
   );

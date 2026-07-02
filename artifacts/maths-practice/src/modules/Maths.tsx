@@ -6,7 +6,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Flame, Delete, CornerDownLeft, MoreVertical } from "lucide-react";
-import { RSVP } from "@/components/RSVP";
 import { CardSlot } from "@/components/CardSlots";
 import { requestOpenSettings } from "@/lib/settingsEvents";
 
@@ -414,13 +413,6 @@ export function MathsPractice() {
         ))}
       </div>
 
-      {/* ── RSVP description ── */}
-      <div className="w-full max-w-sm mt-8 pb-4">
-        <RSVP
-          text="Mental arithmetic practice. Addition, subtraction, multiplication, and division. Pick a difficulty. Type your answer. Build your streak."
-          className="opacity-40 hover:opacity-70 transition-opacity duration-300"
-        />
-      </div>
     </div>
   );
 }
