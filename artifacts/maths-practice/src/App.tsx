@@ -15,6 +15,7 @@ import { RSVPProvider, useRSVP } from "@/contexts/RSVPContext";
 import { HintContext } from "@/contexts/HintContext";
 import { logActivity } from "@/lib/activityLog";
 import { onRequestOpenSettings } from "@/lib/settingsEvents";
+import { getDevMode, setDevMode } from "@/lib/devMode";
 
 // ─── Module Registry ──────────────────────────────────────────────────────────
 import { MathsPractice }             from "@/modules/Maths";
@@ -289,6 +290,9 @@ function SettingsPanel({
     localStorage.setItem("petra-maths-custom-digits", String(c));
   };
 
+  const [devMode, setDevModeState] = useState(getDevMode);
+  const toggleDevMode = () => { const v = !devMode; setDevModeState(v); setDevMode(v); };
+
   const anim = settingsAnim(navAnimOrigin);
 
   return (
@@ -383,6 +387,23 @@ function SettingsPanel({
               <SegOpt key={p} value={p} current={navPosition} onSet={(v) => setNavPosition(v as NavPosition)} label={p} />
             ))}
           </div>
+        </div>
+
+        <div className="border-t border-border/40 my-1" />
+
+        {/* Developer mode — reveals dev-only affordances (e.g. the intro scrub bar) */}
+        <div className="flex items-center justify-between py-2.5 px-3 rounded-lg opacity-70 hover:opacity-100 transition-opacity">
+          <div className="flex flex-col">
+            <span className="text-xs font-semibold font-mono text-muted-foreground">Developer mode</span>
+            <span className="text-[10px] text-muted-foreground/50">Show dev tools like the intro scrub bar</span>
+          </div>
+          <button
+            onClick={toggleDevMode}
+            role="switch" aria-checked={devMode} aria-label="Developer mode"
+            className={`relative w-10 h-5 rounded-full flex-shrink-0 transition-colors duration-200 ${devMode ? "bg-primary" : "bg-secondary"}`}
+          >
+            <span className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow-sm transition-transform duration-200 ${devMode ? "translate-x-5" : ""}`} />
+          </button>
         </div>
 
         <div className="border-t border-border/40 my-1" />

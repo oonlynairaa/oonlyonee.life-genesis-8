@@ -204,6 +204,10 @@
   p, h1, h2, h3, h4, h5, h6, span, li, label, blockquote {
     font-family: var(--font-sans);
   }
+  /* No native carets anywhere — the DefaultCaret component is the only caret. */
+  input, textarea, select, [contenteditable] {
+    caret-color: transparent;
+  }
 }
 
 @layer utilities {

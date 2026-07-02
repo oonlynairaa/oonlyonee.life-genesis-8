@@ -2,6 +2,8 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Table2, FileText, Monitor, Pencil, Plus, Eraser, Trash2, Undo2, Download, Layers } from "lucide-react";
 import { CardSlot } from "@/components/CardSlots";
+import { DefaultCaret } from "@/components/DefaultCaret";
+import { CaretInput } from "@/components/CaretInput";
 
 // ═══════════════════════════════════════════════════════════════════════════
 // MODULE: Sheet
@@ -112,12 +114,13 @@ function VirtualGrid({ cells, onChange }: { cells: Record<string, string>; onCha
         {rows.map(r => cols.map(c => {
           const key = colLabel(c) + (r + 1);
           return (
-            <input
+            <CaretInput
               key={key}
               value={cells[key] ?? ""}
-              onChange={e => set(key, e.target.value)}
-              className="absolute bg-transparent border-r border-b border-white/[0.05] px-1.5 text-xs font-mono text-foreground outline-none focus:bg-primary/10 focus:border-primary/40"
-              style={{ left: RHW + c * CW, top: COLH + r * CH, width: CW, height: CH, zIndex: 1 }}
+              onChange={v => set(key, v)}
+              wrapperClassName="absolute"
+              wrapperStyle={{ left: RHW + c * CW, top: COLH + r * CH, width: CW, height: CH, zIndex: 1 }}
+              className="w-full h-full bg-transparent border-r border-b border-white/[0.05] px-1.5 text-xs font-mono text-foreground outline-none focus:bg-primary/10 focus:border-primary/40"
             />
           );
         }))}
@@ -153,21 +156,17 @@ function VirtualGrid({ cells, onChange }: { cells: Record<string, string>; onCha
 function SlideField({ value, onChange, big }: { value: string; onChange: (v: string) => void; big?: boolean }) {
   return (
     <div className="relative w-full flex items-center justify-center">
-      <input
+      <CaretInput
         value={value}
-        onChange={e => onChange(e.target.value)}
-        aria-label={big ? "Slide title" : "Slide subtitle"}
-        style={{ caretColor: value === "" ? "transparent" : undefined }}
+        onChange={onChange}
+        ariaLabel={big ? "Slide title" : "Slide subtitle"}
+        wrapperClassName="relative w-full flex items-center justify-center"
         className={`w-full text-center bg-transparent outline-none relative z-10 ${big ? "text-3xl md:text-5xl font-light tracking-tight text-foreground" : "text-base md:text-lg text-muted-foreground"}`}
       />
       {value === "" && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <div className={`flex items-center justify-center rounded-2xl border border-dashed ${big ? "w-[min(66%,360px)] h-[68px] border-white/20" : "w-[min(48%,240px)] h-[44px] border-white/[0.14]"}`}>
-            <motion.span
-              className={`rounded-full bg-primary ${big ? "h-7 w-[2px]" : "h-5 w-[2px]"}`}
-              animate={{ opacity: [0.2, 0.95, 0.2] }}
-              transition={{ duration: 1.4, repeat: Infinity, ease: "easeInOut" }}
-            />
+            <DefaultCaret height={big ? "1.75rem" : "1.25rem"} />
           </div>
         </div>
       )}
@@ -210,8 +209,10 @@ function SlidesBody({ slides, onChange }: { slides: Slide[]; onChange: (s: Slide
       </CardSlot>
 
       {/* The slide IS the card — no nested slide surface, it fills the main card. */}
-      <div className="h-full w-full flex flex-col items-center justify-center gap-7 px-10 md:px-20 py-14">
+      <div className="h-full w-full flex flex-col items-center justify-center px-10 md:px-20 py-14">
         <SlideField big value={active.title}    onChange={v => patch(activeIdx, { title: v })} />
+        {/* faint separator + generous spacing between header and subhead */}
+        <div className="my-12 h-px w-44 bg-white/[0.06]" />
         <SlideField     value={active.subtitle} onChange={v => patch(activeIdx, { subtitle: v })} />
       </div>
     </>
