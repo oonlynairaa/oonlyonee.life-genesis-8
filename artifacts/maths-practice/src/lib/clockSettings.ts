@@ -8,12 +8,13 @@ export interface ClockSettings {
   mode: "digital" | "bars";        // digital clock, or the h/m/s bar timers
   progress: "fill" | "rim";        // day progress: faint fill, or the EXPERIMENTAL growing rim
   h: boolean; m: boolean; s: boolean;   // which units are displayed
+  pinned: boolean;                 // bars mode: keep the calendar + midnight hint out permanently
 }
 
 const KEY = "petra-clock-settings";
 const EVENT = "petra-clock-settings-change";
 
-export const DEFAULT_CLOCK: ClockSettings = { show: true, mode: "digital", progress: "fill", h: true, m: true, s: true };
+export const DEFAULT_CLOCK: ClockSettings = { show: true, mode: "digital", progress: "fill", h: true, m: true, s: true, pinned: false };
 
 export function getClockSettings(): ClockSettings {
   try { return { ...DEFAULT_CLOCK, ...(JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<ClockSettings>) }; }

@@ -83,10 +83,10 @@ function loft(t: Tube, phi: number, footFlex = 0, armRise = 0): RPt[][] {
   if (footFlex > 0 && (t.id === "foot" || t.id.startsWith("toe"))) {
     secs = secs.map(s => ({ ...s, y: s.y + footFlex * s.z * 0.28 }));
   }
-  // Arms: RISING opens them outward and upward — palms turned open to the
-  // viewer — the spread proportional to how far the body has risen, and the
-  // armpit angle NEVER exceeding 75°. The shoulder stays welded to the torso
-  // (the rotation blends in over the first ~34 units below the pivot).
+  // Arms: RISING opens them outward and upward — a simple, clean extension —
+  // the spread proportional to how far the body has risen, and the armpit
+  // angle NEVER exceeding 75°. The shoulder stays welded to the torso (the
+  // rotation blends in over the first ~34 units below the pivot).
   if (armRise > 0 && (t.id === "upperArm" || t.id === "forearm" || t.id === "hand" || t.id.startsWith("finger") || t.id === "thumb")) {
     const side = secs[0].x >= CX ? 1 : -1;
     const Px = side > 0 ? 252 : W - 252, Py = 174;
@@ -245,12 +245,14 @@ interface ViewState { scale: number; tx: number; ty: number; }
 const INIT: ViewState = { scale: 1, tx: 0, ty: 0 };
 const clamp = (s: number) => Math.max(0.45, Math.min(7, s));
 // pan bounds — upward, any part of the body (crown → toes) can be centred
-// while part of the model always stays in view. Downward, the GROUND IS SOLID:
-// at overview zoom the feet stop AT the floor line — the model cannot be
-// pushed through it. (Zoomed in past ~1.05× navigation is free; the shadow
-// fades away once the frame leaves the floor.)
+// while part of the model always stays in view. Downward, the GROUND IS
+// SOLID whenever it is on stage: as long as the floor line (which recedes
+// with zoom) is still visible, the feet cannot be pushed past it. Only once
+// zoom has carried the floor out of view is downward navigation free (so a
+// magnified head is still reachable).
 const clampTy = (ty: number, s: number) => {
-  const down = s <= 1.05 ? Math.max(0, 412 - 406 * s) : 430 * s;
+  const groundVisible = CY + (GROUND_Y - CY) * s <= 920;
+  const down = groundVisible ? 6 * s : 430 * s;
   return Math.max(-430 * s, Math.min(down, ty));
 };
 
@@ -336,7 +338,8 @@ export function AnatomyBody() {
   // returns at the front. Degrees readout updates via ref.
   const rotRef   = useRef(0);                 // radians
   const rotVel   = useRef(0);                 // radians / frame (momentum)
-  const spinRaf  = useRef(0);                 // momentum glide loop
+  const panVel   = useRef(0);                 // ty units / frame (vertical momentum — glides + decels like the spin)
+  const spinRaf  = useRef(0);                 // momentum glide loop (spin + vertical pan)
   const animRaf  = useRef(0);                 // idle tour / settle-to-front loop
   const viewRaf  = useRef(0);                 // zoom/pan tween loop
   const applyPending = useRef(false);
@@ -425,13 +428,22 @@ export function AnatomyBody() {
     updateShadow();
   }, [updateShadow]);
   // momentum glide after release (or a push from the spin buttons) — never
-  // while an idle/settle loop owns the rotation
+  // while an idle/settle loop owns the rotation. The SAME loop carries the
+  // vertical pan, so moving up/down glides and decelerates exactly like a spin.
   const startSpin = useCallback(() => {
     if (spinRaf.current || animRaf.current) return;
     const step = () => {
       rotVel.current *= 0.94;
-      if (Math.abs(rotVel.current) < 0.0004) { spinRaf.current = 0; return; }
-      rotRef.current += rotVel.current;
+      panVel.current *= 0.94;
+      const spinning = Math.abs(rotVel.current) >= 0.0004;
+      const panning  = Math.abs(panVel.current) >= 0.02;   // ty units / frame
+      if (!spinning && !panning) { spinRaf.current = 0; return; }
+      if (spinning) rotRef.current += rotVel.current;
+      if (panning) setView(v => {
+        const ny = clampTy(v.ty + panVel.current, v.scale);
+        if (ny === v.ty) panVel.current = 0;               // hit the floor / off-screen bound — stop pushing
+        return ny === v.ty ? v : { ...v, ty: ny };
+      });
       applyRotation();
       spinRaf.current = requestAnimationFrame(step);
     };
@@ -444,7 +456,7 @@ export function AnatomyBody() {
   // here would strand the view mid-zoom with nothing left to re-target it)
   const stopRotMotion = useCallback(() => {
     stopAnim();
-    cancelAnimationFrame(spinRaf.current); spinRaf.current = 0; rotVel.current = 0;
+    cancelAnimationFrame(spinRaf.current); spinRaf.current = 0; rotVel.current = 0; panVel.current = 0;
   }, [stopAnim]);
   const stopAllMotion = useCallback(() => {
     stopRotMotion();
@@ -656,6 +668,7 @@ export function AnatomyBody() {
     scheduleApply();
     setView(v => {
       const ny = clampTy(d.ty + e.clientY - d.y, v.scale);
+      panVel.current = (ny - v.ty) * 0.55;   // vertical momentum source (same capture as the spin)
       return Math.abs(ny - v.ty) < 0.5 ? v : { ...v, ty: ny };
     });
   }, [scheduleApply]);
@@ -680,8 +693,12 @@ export function AnatomyBody() {
       <style>{`@keyframes anatomy-breath{0%,100%{opacity:.3}50%{opacity:.9}}.anatomy-breath{animation:anatomy-breath 2.8s ease-in-out infinite}
 @keyframes anatomy-heartbeat{0%,100%{transform:scale(1)}8%{transform:scale(1.09)}16%{transform:scale(1)}24%{transform:scale(1.055)}36%{transform:scale(1)}}
 .anatomy-heart{animation:anatomy-heartbeat 1.5s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
-@keyframes anatomy-sway{0%,100%{transform:translateX(-6px)}50%{transform:translateX(6px)}}
-.anatomy-sway{animation:anatomy-sway 2.2s ease-in-out infinite}`}</style>
+@keyframes anatomy-sway{0%,100%{transform:translate(0,0)}12%{transform:translate(-6px,0)}25%{transform:translate(6px,0)}37%{transform:translate(0,0)}62%{transform:translate(0,-6px)}75%{transform:translate(0,6px)}87%{transform:translate(0,0)}}
+.anatomy-sway{animation:anatomy-sway 4s ease-in-out infinite}
+@keyframes anatomy-cue-h{0%,37%{opacity:1}50%,87%{opacity:.2}100%{opacity:1}}
+@keyframes anatomy-cue-v{0%,37%{opacity:.2}50%,87%{opacity:1}100%{opacity:.2}}
+.anatomy-cue-h{animation:anatomy-cue-h 4s ease-in-out infinite}
+.anatomy-cue-v{animation:anatomy-cue-v 4s ease-in-out infinite}`}</style>
 
       {/* ── Model + category selectors — floating capsules above the card, top-right ── */}
       <CardSlot slot="top-right">
@@ -962,13 +979,13 @@ export function AnatomyBody() {
             and pan up/down */}
         {!engaged && (
           <div className="pointer-events-none absolute bottom-7 inset-x-0 flex flex-col items-center gap-0.5" style={{ color: "rgba(255,255,255,0.38)" }}>
-            <ChevronUp className="w-3.5 h-3.5" />
+            <ChevronUp className="w-3.5 h-3.5 anatomy-cue-v" />
             <div className="flex items-center gap-2.5">
-              <ChevronLeft className="w-4 h-4" />
+              <ChevronLeft className="w-4 h-4 anatomy-cue-h" />
               <Hand className="w-5 h-5 anatomy-sway" />
-              <ChevronRight className="w-4 h-4" />
+              <ChevronRight className="w-4 h-4 anatomy-cue-h" />
             </div>
-            <ChevronDown className="w-3.5 h-3.5" />
+            <ChevronDown className="w-3.5 h-3.5 anatomy-cue-v" />
           </div>
         )}
       </div>

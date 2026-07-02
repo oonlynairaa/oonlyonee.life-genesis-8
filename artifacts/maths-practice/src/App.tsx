@@ -15,7 +15,7 @@ import { RSVPProvider, useRSVP } from "@/contexts/RSVPContext";
 import { HintContext } from "@/contexts/HintContext";
 import { logActivity } from "@/lib/activityLog";
 import { onRequestOpenSettings } from "@/lib/settingsEvents";
-import { getDevMode, setDevMode, onDevModeChange } from "@/lib/devMode";
+import { getDevMode, setDevMode, onDevModeChange, getNormalVisuals, setNormalVisuals, onNormalVisualsChange } from "@/lib/devMode";
 import { DevMarkup } from "@/components/DevMarkup";
 import { TimeCapsule } from "@/components/TimeCapsule";
 import { CursorDot } from "@/components/CursorDot";
@@ -82,7 +82,7 @@ const MODULES: {
   { id: "history",       label: "Activity Log", description: "A chronological log of everything you have done across all modules — your full practice history.",                         Icon: Clock,        Component: ModuleHistory },
   { id: "worldhistory",  label: "History",      description: "World and country history — timelines, events and context spanning from ancient civilisations to the present.",            Icon: Globe,        Component: ModuleWorldHistory },
   { id: "sheet",         label: "Stack",        description: "A clean writing surface. Notes, tables and sketches — persistent and always at hand.",                                     Icon: Layers,       Component: ModuleSheet, fill: true },
-  { id: "tasks",         label: "Task List",    description: "A reminders-style checklist. Check off steps to fill the progress bar — one-time or resetting daily.",                    Icon: ListChecks,   Component: ModuleTasks, fill: true },
+  { id: "tasks",         label: "Tasks",        description: "A reminders-style checklist. Check off steps to fill the progress bar — one-time or resetting daily.",                    Icon: ListChecks,   Component: ModuleTasks, fill: true },
   { id: "skills",        label: "Skills",       description: "Retention tracker across all modules. See which skills are sharp and which need revisiting.",                              Icon: BarChart2,    Component: ModuleSkills },
 ];
 
@@ -218,11 +218,11 @@ function SettingsRSVPSection({ rowClass, selectClass }: { rowClass: string; sele
               <div className={rowClass}>
                 <div className="flex flex-col gap-0.5">
                   <span className={`text-xs font-semibold font-mono ${enabled ? "text-foreground" : "text-muted-foreground"}`}>Pivot</span>
-                  <span className="text-[10px] text-muted-foreground/60">Anchor position</span>
+                  <span className="text-[10px] text-muted-foreground/60">Anchor on the first letter, or pinned in the middle</span>
                 </div>
                 <select value={pivotAlign} onChange={(e) => setPivotAlign(e.target.value as "left" | "center")} disabled={!enabled} className={selectClass} data-testid="select-pivot">
                   <option value="left">Left</option>
-                  <option value="center">Center</option>
+                  <option value="center">Middle</option>
                 </select>
               </div>
               <div className={`flex items-center justify-between gap-4 py-2.5 px-3 rounded-lg transition-all duration-300 opacity-40 hover:opacity-80 ${enabled && introEnabled ? "shadow-[0_0_10px_2px] shadow-primary/20 ring-1 ring-primary/25" : ""}`}>
@@ -333,6 +333,9 @@ function SettingsPanel({
 
   const [devMode, setDevModeState] = useState(getDevMode);
   const toggleDevMode = () => { const v = !devMode; setDevModeState(v); setDevMode(v); };
+  // dev sub-setting — normal-mode presentation with the dev tools still open
+  const [normalVisuals, setNormalVisualsState] = useState(getNormalVisuals);
+  const toggleNormalVisuals = () => { const v = !normalVisuals; setNormalVisualsState(v); setNormalVisuals(v); };
 
   // Time capsule — display style + units (the capsule listens live)
   const [clock, setClock] = useState(getClockSettings);
@@ -404,12 +407,12 @@ function SettingsPanel({
         {/* ── Module-specific settings come FIRST — the active module's controls are
             always the foremost thing in the panel ── */}
 
-        {/* Task List — when a daily list clears its checks */}
+        {/* Tasks — when a daily list clears its checks */}
         {activeModuleId === "tasks" && (
           <>
             <div className="flex items-center justify-between py-2.5 px-3 rounded-lg opacity-70 hover:opacity-100 transition-opacity">
               <div className="flex flex-col">
-                <span className="text-xs font-semibold font-mono text-muted-foreground">Task List — Daily reset</span>
+                <span className="text-xs font-semibold font-mono text-muted-foreground">Tasks — Daily reset</span>
                 <span className="text-[10px] text-muted-foreground/50">When a daily list unchecks itself</span>
               </div>
               <input
@@ -459,6 +462,10 @@ function SettingsPanel({
 
         {/* Developer mode — reveals dev-only affordances (e.g. the intro scrub bar) */}
         <ToggleRow label="Developer mode" hint="Show dev tools like the intro scrub bar" checked={devMode} onToggle={toggleDevMode} />
+        {devMode && (
+          <ToggleRow label="Normal visuals" hint="Run the normal-mode presentation while the dev tools stay open"
+            checked={normalVisuals} onToggle={toggleNormalVisuals} />
+        )}
 
         <div className="border-t border-border/40 my-1" />
 
@@ -498,6 +505,10 @@ function SettingsPanel({
             </div>
           </div>
         )}
+        {clock.show && (
+          <ToggleRow label="Pin calendar" hint="Keep the date & midnight capsules out — otherwise click the time"
+            checked={clock.pinned} onToggle={() => patchClock({ pinned: !clock.pinned })} />
+        )}
 
         <div className="border-t border-border/40 my-1" />
         <SettingsRSVPSection rowClass={rowClass} selectClass={selectClass} />
@@ -532,7 +543,8 @@ function TopToolbar({
       <LayoutGroup>
       <motion.div
         layout
-        transition={{ layout: { type: "spring", stiffness: 380, damping: 34 } }}
+        // the BUBBLE: width springs out FIRST with a touch of overshoot…
+        transition={{ layout: { type: "spring", stiffness: 420, damping: 24, mass: 0.9 } }}
         style={{ borderRadius: 26 }}
         className="pointer-events-auto overflow-hidden flex flex-col items-center bg-background/85 backdrop-blur-2xl border border-white/[0.06] shadow-[0_4px_24px_rgba(0,0,0,0.4),0_0_0_1px_rgba(255,255,255,0.03)]"
       >
@@ -547,9 +559,18 @@ function TopToolbar({
             <motion.div
               key="explain"
               initial={{ height: 0, opacity: 0 }}
-              animate={{ height: "auto", opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-              transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+              // …then the flap drops a beat later on its own bouncy spring —
+              // two speeds, one shape (the fixed radius + clip keep it a bubble)
+              animate={{ height: "auto", opacity: 1,
+                transition: {
+                  height:  { type: "spring", stiffness: 360, damping: 25, delay: 0.1 },
+                  opacity: { duration: 0.25, delay: 0.16 },
+                } }}
+              exit={{ height: 0, opacity: 0,
+                transition: {
+                  height:  { type: "spring", stiffness: 460, damping: 36 },
+                  opacity: { duration: 0.14 },
+                } }}
               className="w-[min(78vw,440px)]"
             >
               <div className="px-7 pb-5 pt-0.5">
@@ -879,7 +900,7 @@ function NavCapsule({
   navPosition, setNavPosition,
   cardExpanded, setCardExpanded,
   folders, onDropBin, onDropFolder, onRenameFolder, onRemoveFromFolder,
-  devMode,
+  devMode, introPlaying,
 }: {
   activeId:           ModuleId;
   setActiveId:        (id: ModuleId) => void;
@@ -900,6 +921,7 @@ function NavCapsule({
   onRenameFolder:     (folderId: string, name: string) => void;
   onRemoveFromFolder: (folderId: string, modId: ModuleId) => void;
   devMode:            boolean;
+  introPlaying:       boolean;
 }) {
   const [hoveredId,      setHoveredId]      = useState<string | null>(null);
   const [hoveredRect,    setHoveredRect]    = useState<DOMRect | null>(null);
@@ -1293,13 +1315,13 @@ function NavCapsule({
             // ── Module item ──────────────────────────────────────────────────
             const { id } = item;
             let { Icon } = item;
-            let isActive = activeId === id;
-            if (id === "body" && !devMode) {
+            const isActive = activeId === id;
+            if (id === "body" && !devMode && introPlaying) {
               // the intro and Body are ONE floating card: while the intro
-              // plays, this slot wears the intro's icon, morphing back to the
-              // body icon at the handoff. (The star/sparkles icon is RESERVED
-              // for the future AI-assistant module.)
-              if (activeId === "intro") { Icon = Sparkles; isActive = true; }
+              // plays inside it, this slot wears the intro's icon, morphing
+              // back to the body icon at the handoff. (The star/sparkles icon
+              // is RESERVED for the future AI-assistant module.)
+              Icon = Sparkles;
             }
             return (
               <Reorder.Item
@@ -1414,9 +1436,74 @@ function NavCapsule({
 
 const queryClient = new QueryClient();
 
+// ── Z + Body — ONE persistent floating card (normal mode) ────────────────────
+// Outside developer mode the intro and the Body module share a single card:
+// the intro plays inside it and, on completion, the content FADES to the Body
+// module in place — no card swap, no slide. Developer mode keeps them as two
+// separate sliding cards (easier to build further transitions against).
+// The phase lives at module level so it survives the card parking/unparking;
+// only a full reload replays the intro.
+let Z_PHASE: "intro" | "body" = "intro";
+const Z_PHASE_EVT = "petra-zbody-phase";
+function setZPhase(p: "intro" | "body") {
+  Z_PHASE = p;
+  window.dispatchEvent(new CustomEvent(Z_PHASE_EVT, { detail: p }));
+}
+function onZPhaseChange(fn: (p: "intro" | "body") => void) {
+  const h = (e: Event) => fn((e as CustomEvent<"intro" | "body">).detail);
+  window.addEventListener(Z_PHASE_EVT, h);
+  return () => window.removeEventListener(Z_PHASE_EVT, h);
+}
+
+function ZBodyCard() {
+  const [phase, setPhase] = useState<"intro" | "body">(Z_PHASE);
+  useEffect(() => {
+    const done = () => { setZPhase("body"); setPhase("body"); };
+    window.addEventListener("petra-intro-complete", done);
+    return () => window.removeEventListener("petra-intro-complete", done);
+  }, []);
+  return (
+    <div className="relative flex-1 min-h-0">
+      <AnimatePresence>
+        {phase === "intro" ? (
+          <motion.div key="intro" className="absolute inset-0 flex flex-col"
+            exit={{ opacity: 0 }} transition={{ duration: 0.7, ease: "easeInOut" }}>
+            <ModuleIntro />
+          </motion.div>
+        ) : (
+          <motion.div key="body" className="absolute inset-0 flex flex-col"
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }}
+            transition={{ duration: 0.7, ease: "easeInOut", delay: 0.15 }}>
+            <AnatomyBody />
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
 function AppInner() {
-  const [activeId,       setActiveId]       = useState<ModuleId>("intro");
+  const [activeId,       setActiveId]       = useState<ModuleId>(() => (getDevMode() && !getNormalVisuals() ? "intro" : "body"));
   const activeIdRef = useRef(activeId); activeIdRef.current = activeId;
+  // Developer mode — dev TOOLS (markup capsule, intro scrubber)
+  const [devMode, setDevModeState] = useState(getDevMode);
+  useEffect(() => onDevModeChange(setDevModeState), []);
+  // Normal visuals — a dev sub-setting: run the NORMAL-MODE presentation
+  // (combined Z+Body card, normal nav) while the dev tools stay open
+  const [normalVisuals, setNormalVisualsState] = useState(getNormalVisuals);
+  useEffect(() => onNormalVisualsChange(setNormalVisualsState), []);
+  // the STRUCTURAL dev flag: separate intro/body cards only when dev mode is
+  // on AND normal visuals is off — dev tools key off `devMode` alone
+  const devCards = devMode && !normalVisuals;
+  // dropping to normal visuals while parked on the intro card folds it into
+  // the combined Z+Body card
+  useEffect(() => {
+    if (!devCards && activeIdRef.current === "intro") setActiveId("body");
+  }, [devCards]);
+  // which act the combined card is in — the toolbar + nav wear the intro's
+  // identity while it plays
+  const [zPhase, setZPhaseState] = useState<"intro" | "body">(Z_PHASE);
+  useEffect(() => onZPhaseChange(setZPhaseState), []);
   const [navPosition,    setNavPosition]    = useState<NavPosition>(() => loadLS("petra-nav-position", "bottom"));
   const [cardExpanded,   setCardExpanded]   = useState<boolean>(() => loadLS("petra-card-expanded", false));
   useEffect(() => {
@@ -1449,7 +1536,11 @@ function AppInner() {
   const navPositionRef = useRef(navPosition);
   navPositionRef.current = navPosition;
 
-  const active = MODULES.find((m) => m.id === activeId)!;
+  // while the combined Z+Body card (normal visuals) is still playing the
+  // intro, the toolbar wears the intro's identity — one card, two acts
+  const active = !devCards && activeId === "body" && zPhase === "intro"
+    ? MODULES.find((m) => m.id === "intro")!
+    : MODULES.find((m) => m.id === activeId)!;
 
   // Persist nav position
   const handleSetNavPosition = (p: NavPosition) => {
@@ -1651,10 +1742,13 @@ function AppInner() {
 
   // ── Carousel — modules sit side by side; switching slides the cards ─────────
   // The sequence mirrors the nav wheel exactly: orderedIds → visible modules.
+  // Under normal visuals the intro has NO carousel presence — it lives inside
+  // the combined Z+Body card, so there is never a slide between the two.
   const modSeq = useMemo(
     () => orderedIds.filter((id): id is ModuleId =>
-      MODULES.some(m => m.id === id) && !hiddenIds.includes(id as ModuleId)),
-    [orderedIds, hiddenIds]
+      MODULES.some(m => m.id === id) && !hiddenIds.includes(id as ModuleId) &&
+      (devCards || id !== "intro")),
+    [orderedIds, hiddenIds, devCards]
   );
   const seqIdx = modSeq.indexOf(activeId);
   const prevId = seqIdx > 0 ? modSeq[seqIdx - 1] : null;
@@ -1674,9 +1768,15 @@ function AppInner() {
   useEffect(() => { lastSeqIdx.current = seqIdx; fadeNav.current = false; }, [seqIdx]);
   useEffect(() => {
     const done = () => {
-      if (activeIdRef.current !== "intro") return;
-      fadeNav.current = true;
-      setActiveId("body");
+      if (activeIdRef.current === "intro") {
+        // developer mode — two separate cards crossfade at the handoff
+        fadeNav.current = true;
+        setActiveId("body");
+      } else if (activeIdRef.current === "body") {
+        // combined card — the body just faded in inside the SAME card; wake
+        // it so the side capsules slide out from underneath
+        setEngaged(true);
+      }
     };
     window.addEventListener("petra-intro-complete", done);
     return () => window.removeEventListener("petra-intro-complete", done);
@@ -1726,10 +1826,6 @@ function AppInner() {
   // Settings close-on-outside-click is handled inside NavCapsule now (the panel
   // is anchored to the nav), so no page-level handler is needed here.
   const mainRef = useRef<HTMLDivElement>(null);
-
-  // Developer mode — shows the floating markup capsule (pen + rubber)
-  const [devMode, setDevModeState] = useState(getDevMode);
-  useEffect(() => onDevModeChange(setDevModeState), []);
 
   // Content padding driven by nav position
   const mainStyle: React.CSSProperties = {
@@ -1806,7 +1902,10 @@ function AppInner() {
                       exit="exit"
                       transition={{ ...ROW_SPRING, opacity: { duration: 0.55, ease: "easeInOut" } }}
                     >
-                      <div className={`relative w-full ${cardExpanded ? "max-w-7xl" : "max-w-5xl"} h-full max-h-[820px] ${isActiveCard ? "" : "pointer-events-none"}`}>
+                      {/* the floating card is a fixed 16:10 rectangle — width
+                          leads (capped at max-w-5xl/7xl), height follows, so it
+                          floats centred rather than stretching to fill */}
+                      <div className={`relative w-full ${cardExpanded ? "max-w-7xl" : "max-w-5xl"} aspect-[16/10] max-h-full ${isActiveCard ? "" : "pointer-events-none"}`}>
                         {/* purple aura — a diffuse RIM glow hugging the active card's edges (where
                             the shadow sits), never visible through the card. Flares on activation,
                             dims to a subtle-but-noticeable hold. box-shadow renders OUTSIDE only. */}
@@ -1824,7 +1923,9 @@ function AppInner() {
                           : <CardEngagedProvider value={isActiveCard && engaged}>
                               <CardCenteredProvider value={isActiveCard}>
                                 <CardSlotsRoot fill={m.fill} expanded={cardExpanded}>
-                                  {m.fill
+                                  {!devCards && m.id === "body"
+                                    ? <ZBodyCard />
+                                    : m.fill
                                     ? <m.Component />
                                     : <CenterScroll><m.Component /></CenterScroll>}
                                 </CardSlotsRoot>
@@ -1899,7 +2000,8 @@ function AppInner() {
         onDropFolder={handleDropFolder}
         onRenameFolder={handleRenameFolder}
         onRemoveFromFolder={handleRemoveFromFolder}
-        devMode={devMode}
+        devMode={devCards}
+        introPlaying={!devCards && activeId === "body" && zPhase === "intro"}
       />
     </div>
     </HintContext.Provider>

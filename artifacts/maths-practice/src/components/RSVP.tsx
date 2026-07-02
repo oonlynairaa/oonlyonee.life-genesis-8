@@ -10,7 +10,7 @@
 //
 // When introEnabled = false: jumps straight to flash.
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Play, Pause, RotateCcw } from "lucide-react";
 import { useRSVP, type PivotAlign } from "@/contexts/RSVPContext";
@@ -161,29 +161,13 @@ function PivotWord({ word, align }: { word: string; align: PivotAlign }) {
     return <span className="text-foreground/25 font-mono text-lg font-semibold tracking-widest">{word}</span>;
   }
 
-  const pivotPos =
-    align === "left"
-      ? letterIdx[0]                                      // first letter
-      : letterIdx[Math.floor((letterIdx.length - 1) / 2)]; // middle-most letter
+  const pivotPos = letterIdx[Math.floor((letterIdx.length - 1) / 2)]; // middle-most letter
 
   const before = chars.slice(0, pivotPos);
   const pivot  = chars[pivotPos];
   const after  = chars.slice(pivotPos + 1);
 
   const base = "font-mono text-lg font-semibold tracking-widest text-foreground/55 select-none whitespace-pre";
-
-  if (align === "left") {
-    // First (coloured) letter anchored at a fixed left position; word flows right.
-    return (
-      <div className="w-full flex justify-start pl-[18%]">
-        <span className={base}>
-          {renderPart(before, 0)}
-          <span className="text-primary">{pivot}</span>
-          {renderPart(after, 1000)}
-        </span>
-      </div>
-    );
-  }
 
   // Centre: classic ORP — the pivot stays pinned to the exact centre, the two
   // sides balance around it, so the coloured character never moves.
@@ -196,17 +180,65 @@ function PivotWord({ word, align }: { word: string; align: PivotAlign }) {
   );
 }
 
+// Left-anchored reader — the block is CENTRED as a unit, sized to the LONGEST
+// chunk (every chunk stacks invisibly in the same grid cell, so the block
+// never changes length), and each chunk renders left-anchored inside it, led
+// by its illuminated first letter. The anchor never moves.
+function AnchoredWord({ chunks, index }: { chunks: string[]; index: number }) {
+  const word = chunks[index] ?? "";
+  const chars = Array.from(word);
+  const first = chars.findIndex(isLetter);
+  return (
+    <div className="grid text-left font-mono text-lg font-semibold tracking-widest text-foreground/55 select-none whitespace-pre">
+      {chunks.map((c, ci) => (
+        <span key={ci} className="col-start-1 row-start-1 invisible" aria-hidden>{c}</span>
+      ))}
+      <span className="col-start-1 row-start-1">
+        {first === -1
+          ? <span className="text-foreground/25">{word}</span>
+          : <>
+              {renderPart(chars.slice(0, first), 0)}
+              <span className="text-primary">{chars[first]}</span>
+              {renderPart(chars.slice(first + 1), 1000)}
+            </>}
+      </span>
+    </div>
+  );
+}
+
 // ─── Flash phase ──────────────────────────────────────────────────────────────
 
 function FlashPhase({ text }: { text: string }) {
   const { wpm, chunkSize, pivotAlign } = useRSVP();
 
-  const allWords = text.trim().split(/\s+/);
+  // no punctuation ever stands alone: a token with no letters/digits rides
+  // AFTER the previous word ("body —"), or leads the next word when nothing
+  // precedes it — every flash carries at least one letter to anchor on
+  const hasLetter = (w: string) => Array.from(w).some(isLetter);
+  const allWords: string[] = [];
+  for (const w of text.trim().split(/\s+/)) {
+    if (!hasLetter(w) && allWords.length) allWords[allWords.length - 1] += ` ${w}`;
+    else allWords.push(w);
+  }
+  if (allWords.length > 1 && !hasLetter(allWords[0])) {
+    allWords[1] = `${allWords[0]} ${allWords[1]}`;
+    allWords.shift();
+  }
   const chunks: string[] = [];
   for (let i = 0; i < allWords.length; i += chunkSize) {
     chunks.push(allWords.slice(i, i + chunkSize).join(" "));
   }
   const ms = Math.round((60_000 / wpm) * chunkSize);
+
+  // natural pacing — a chunk that closes a thought HOLDS a little longer,
+  // so the rhythm follows the punctuation instead of metronoming through it
+  const pauseFactor = (chunk: string) => {
+    const core = chunk.replace(/["')\]»”’]+$/u, "");   // closing quotes/brackets don't count
+    if (/[.?!…]$/.test(core)) return 2.1;              // sentence end — a full beat
+    if (/[:;—–]$/.test(core)) return 1.7;              // clause break
+    if (/,$/.test(core))      return 1.4;              // a breath
+    return 1;
+  };
 
   const [index,   setIndex]   = useState(0);
   const [playing, setPlaying] = useState(true);
@@ -219,17 +251,29 @@ function FlashPhase({ text }: { text: string }) {
       const next = index + 1;
       setIndex(next);
       if (next >= chunks.length - 1) setPlaying(false);
-    }, ms);
+    }, Math.round(ms * pauseFactor(chunks[index] ?? "")));
     return () => clearTimeout(id);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing, index, ms, chunks.length]);
 
-  const isDone  = !playing && index >= chunks.length - 1;
-  const restart = () => { setIndex(0); setPlaying(true); };
+  const isDone = !playing && index >= chunks.length - 1;
+  // replay holds the first word for a BEAT before the flashing resumes —
+  // the eye needs a moment to re-find the anchor
+  const restartT = useRef(0);
+  useEffect(() => () => window.clearTimeout(restartT.current), []);
+  const restart = () => {
+    setIndex(0);
+    setPlaying(false);
+    window.clearTimeout(restartT.current);
+    restartT.current = window.setTimeout(() => setPlaying(true), 400);
+  };
 
   return (
     <div className="flex flex-col items-center gap-2 w-full">
-      <div className="h-8 w-full max-w-md flex items-center">
-        <PivotWord word={chunks[index] ?? ""} align={pivotAlign} />
+      <div className="h-8 w-full max-w-md flex items-center justify-center">
+        {pivotAlign === "left"
+          ? <AnchoredWord chunks={chunks} index={index} />
+          : <PivotWord word={chunks[index] ?? ""} align={pivotAlign} />}
       </div>
 
       <div className="w-full max-w-xs bg-secondary rounded-full h-px">
@@ -244,7 +288,7 @@ function FlashPhase({ text }: { text: string }) {
           <RotateCcw className="w-3 h-3" />
         </button>
         <button
-          onClick={() => isDone ? restart() : setPlaying((p) => !p)}
+          onClick={() => { window.clearTimeout(restartT.current); if (isDone) restart(); else setPlaying((p) => !p); }}
           className="hover:text-foreground transition-colors"
           aria-label={playing ? "Pause" : "Play"}
         >

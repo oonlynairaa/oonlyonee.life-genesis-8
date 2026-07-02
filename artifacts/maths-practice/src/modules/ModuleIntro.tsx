@@ -625,7 +625,9 @@ export function ModuleIntro() {
     const loop = () => {
       const now = performance.now();
       const before = CLOCK.t;
-      if (CLOCK.playing) CLOCK.t = Math.min(CLOCK.max, CLOCK.t + (now - prev));
+      // the intro only PLAYS while it is the centred card — parked or
+      // neighbouring, its clock holds where it is until you're on the page
+      if (CLOCK.playing && centeredRef.current) CLOCK.t = Math.min(CLOCK.max, CLOCK.t + (now - prev));
       prev = now;
       // the handoff fires ONLY on the frame the clock CROSSES max while the
       // intro is the centred card — a finish that happens off-screen latches

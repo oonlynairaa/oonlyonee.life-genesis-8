@@ -1,12 +1,19 @@
-// ─── Task List Module ─────────────────────────────────────────────────────────
-// Reminders-style checklists. Multiple LISTS live as capsules on the left of the
-// card; each list has capsule step-rows with pressable check circles and a
-// progress bar. Chrome (top-right, outside the card):
+// ─── Tasks Module ─────────────────────────────────────────────────────────────
+// Two SUBCATEGORIES, switched from a capsule leading the top-right rail:
+//   · LISTS — reminders-style checklists. Multiple lists live as capsules on
+//     the left of the card; each list has capsule step-rows with pressable
+//     check circles and a progress bar.
+//   · SLOTS — the day as a SCHEDULE: hour slots (06:00–23:00) for today.
+//     Click an empty slot to type what belongs there; entries carry a check
+//     circle like list steps and the current hour wears a pulsing "now"
+//     marker (the view opens scrolled to it). Storage: petra-slots-v1
+//     { "YYYY-MM-DD": { "13": { text, done } } }.
+// Lists chrome (top-right, outside the card):
 //   · DATE capsule — the list's date as "YYYY Mon DD"; hover shows how close it
 //     is ("in 2 wks 3 d" / "5 days ago"); CLICK flips the card into a calendar
 //     with a dot under every day that had activity (completed steps).
 //   · RELEVANCE capsule — Once (checks persist) / Daily (checks clear at the
-//     time set in Settings → Task List).
+//     time set in Settings → Tasks).
 // Storage: petra-tasks-v2 (lists), petra-tasks-activity (per-day completions),
 // petra-tasks-completed-total (lifetime → Brain Map Executive pathway).
 // ─────────────────────────────────────────────────────────────────────────────
@@ -16,6 +23,102 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Check, CheckCheck, CalendarClock, CalendarDays, ChevronLeft, ChevronRight, ListChecks, Pencil, Plus, Trash2, X } from "lucide-react";
 import { CardSlot } from "@/components/CardSlots";
 import { CaretInput } from "@/components/CaretInput";
+
+// The day laid out as hour slots — click an empty one to type what belongs
+// there. Entries check off like list steps; the current hour wears a pulsing
+// "now" marker and the view opens scrolled to it.
+function SlotsView() {
+  const [all, setAll] = useState<SlotsStore>(loadSlots);
+  const [editing, setEditing] = useState<number | null>(null);
+  const [draft, setDraft] = useState("");
+  const today = new Date();
+  const k = dayKey(today);
+  const day = all[k] ?? {};
+  const persist = (next: SlotsStore) => {
+    setAll(next);
+    try { localStorage.setItem(SLOTS_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+  };
+  const setSlot = (h: number, e: SlotEntry | null) => {
+    const d = { ...day };
+    if (e) d[h] = e; else delete d[h];
+    persist({ ...all, [k]: d });
+  };
+  const commit = (h: number) => {
+    const text = draft.trim();
+    if (text) setSlot(h, { text, done: day[h]?.done ?? false });
+    else if (day[h]) setSlot(h, null);
+    setEditing(null); setDraft("");
+  };
+  const nowH = today.getHours();
+  // open the day already scrolled to NOW
+  const scrollRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    scrollRef.current?.querySelector('[data-now="true"]')
+      ?.scrollIntoView({ block: "center" });
+  }, []);
+  return (
+    <div className="flex-1 overflow-hidden flex flex-col px-8 sm:px-14 py-8 gap-5">
+      <div className="text-center text-sm font-mono tracking-[0.2em] uppercase text-foreground/85">
+        {today.toLocaleString("en", { weekday: "long" })} · {today.toLocaleString("en", { month: "short" })} {today.getDate()}
+      </div>
+      <div ref={scrollRef} className="flex-1 overflow-y-auto flex flex-col gap-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {SLOT_HOURS.map(h => {
+          const e = day[h];
+          const isNow = h === nowH;
+          return (
+            <div key={h} data-now={isNow || undefined}
+              className={`group flex items-center gap-3 rounded-2xl px-3.5 py-2 border transition-colors ${
+                isNow ? "border-primary/40 bg-primary/[0.05]" : "border-white/[0.05] bg-white/[0.02] hover:bg-white/[0.04]"}`}>
+              <span className={`w-12 shrink-0 text-[11px] font-mono tabular-nums ${isNow ? "text-primary" : "text-muted-foreground/60"}`}>
+                {String(h).padStart(2, "0")}:00
+              </span>
+              {isNow && <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse shrink-0" />}
+              {editing === h ? (
+                <div className="flex-1 flex items-center gap-2">
+                  <CaretInput
+                    value={draft} onChange={setDraft}
+                    onKeyDown={ev => { if (ev.key === "Enter") commit(h); if (ev.key === "Escape") { setEditing(null); setDraft(""); } }}
+                    ariaLabel={`Schedule at ${h}:00`}
+                    wrapperClassName="relative flex-1"
+                    className="w-full bg-transparent text-xs text-foreground outline-none"
+                  />
+                  <button onClick={() => commit(h)} aria-label="Confirm entry"
+                    className="text-muted-foreground/60 hover:text-primary transition-colors">
+                    <Check className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ) : e ? (
+                <div className="flex-1 flex items-center gap-2.5 min-w-0">
+                  <button onClick={() => setSlot(h, { ...e, done: !e.done })}
+                    aria-label={e.done ? `Mark ${e.text} not done` : `Mark ${e.text} done`}
+                    className={`w-4 h-4 shrink-0 rounded-full border flex items-center justify-center transition-colors ${
+                      e.done ? "bg-primary border-primary" : "border-white/25 hover:border-primary/70"}`}>
+                    {e.done && <Check className="w-2.5 h-2.5 text-primary-foreground" />}
+                  </button>
+                  <button onClick={() => { setEditing(h); setDraft(e.text); }}
+                    className={`flex-1 min-w-0 truncate text-left text-xs transition-colors ${
+                      e.done ? "line-through text-muted-foreground/50" : "text-foreground/85 hover:text-foreground"}`}>
+                    {e.text}
+                  </button>
+                  <button onClick={() => setSlot(h, null)} aria-label={`Clear ${h}:00`}
+                    className="shrink-0 opacity-0 group-hover:opacity-100 text-muted-foreground/50 hover:text-red-300 transition-opacity">
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              ) : (
+                /* empty slot — the plus appears on hover, like an empty calendar day */
+                <button onClick={() => { setEditing(h); setDraft(""); }} aria-label={`Add at ${h}:00`}
+                  className="flex-1 h-5 flex items-center text-left">
+                  <Plus className="w-3.5 h-3.5 text-transparent group-hover:text-muted-foreground/50 transition-colors" />
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 type Relevance = "once" | "daily";
 interface TaskItem  { id: string; text: string; done: boolean; }
@@ -30,6 +133,15 @@ const ACTIVITY_KEY   = "petra-tasks-activity";          // { "YYYY-MM-DD": compl
 
 const uid = () => Math.random().toString(36).slice(2, 10);
 const dayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+// ── Slots — the day as a schedule ─────────────────────────────────────────────
+interface SlotEntry { text: string; done: boolean; }
+type SlotsStore = Record<string, Record<string, SlotEntry>>;
+const SLOTS_KEY = "petra-slots-v1";
+const loadSlots = (): SlotsStore => {
+  try { return JSON.parse(localStorage.getItem(SLOTS_KEY) ?? "{}") as SlotsStore; } catch { return {}; }
+};
+const SLOT_HOURS = Array.from({ length: 18 }, (_, i) => 6 + i);   // 06:00 → 23:00
 
 const SEED_ITEMS: TaskItem[] = [
   { id: uid(), text: "Get the materials (cream, sugar, teabags)", done: false },
@@ -201,6 +313,9 @@ export function ModuleTasks() {
     setView("list");
   };
 
+  // subcategory — Lists (everything below) or Slots (a board still taking shape)
+  const [subcat, setSubcat] = useState<"slots" | "lists">("lists");
+
   const total = list.items.length;
   const done  = list.items.filter(i => i.done).length;
   const pct   = total ? done / total : 0;
@@ -214,7 +329,21 @@ export function ModuleTasks() {
   return (
     <div className="h-full flex flex-col">
 
+      {/* Chrome — SUBCATEGORY capsule (Slots / Lists) leading the top-right rail */}
+      <CardSlot slot="top-right">
+        <div className={`flex items-center rounded-full p-1 ${CAPSULE}`}>
+          {(["slots", "lists"] as const).map(id => (
+            <button key={id} onClick={() => setSubcat(id)}
+              className={`px-3 py-1.5 rounded-full text-xs font-medium capitalize transition-all duration-150 ${
+                subcat === id ? "bg-primary text-primary-foreground shadow-sm shadow-primary/30" : "text-muted-foreground/55 hover:text-foreground"}`}>
+              {id}
+            </button>
+          ))}
+        </div>
+      </CardSlot>
+
       {/* Chrome — DATE capsule (click → calendar) then RELEVANCE capsule, top-right */}
+      {subcat === "lists" && (
       <CardSlot slot="top-right">
         <div className="group relative">
           <button
@@ -239,9 +368,11 @@ export function ModuleTasks() {
           ))}
         </div>
       </CardSlot>
+      )}
 
       {/* Chrome — task-list capsules down the LEFT edge of the card.
           Green when the list is fully complete · hold a capsule for rename/delete. */}
+      {subcat === "lists" && (
       <CardSlot slot="left">
         {state.lists.map(l => {
           const complete = l.items.length > 0 && l.items.every(i => i.done);
@@ -313,9 +444,10 @@ export function ModuleTasks() {
           <Plus className="w-4 h-4" />
         </button>
       </CardSlot>
+      )}
 
       {/* Chrome — month arrows as capsules at the card's OUTER midsection (calendar only) */}
-      {view === "calendar" && (
+      {view === "calendar" && subcat === "lists" && (
         <>
           <CardSlot slot="mid-left">
             <button onClick={() => setMonth(m => new Date(m.getFullYear(), m.getMonth() - 1, 1))}
@@ -334,7 +466,10 @@ export function ModuleTasks() {
         </>
       )}
 
-      {view === "calendar" ? (
+      {subcat === "slots" ? (
+        /* ── Slots — the day as a schedule ── */
+        <SlotsView />
+      ) : view === "calendar" ? (
         /* ── Calendar — a dot under every day with activity ── */
         <div className="flex-1 overflow-hidden flex flex-col px-8 sm:px-14 py-10 gap-6">
           {/* month title — the ‹ › arrows live OUTSIDE the card at its midsection */}
