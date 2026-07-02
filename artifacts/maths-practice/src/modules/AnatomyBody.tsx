@@ -30,6 +30,11 @@ const SEXES = Object.keys(BODIES) as Sex[];
 
 const W = 400, H = 900, CX = 200, CY = 460;
 const TAU = Math.PI * 2;
+// representative front-surface bulge (viewBox units) used to sweep the flat
+// detail overlays sideways as the body turns, so they track the limbs (tuned
+// to the forearms — the patches that sit furthest from the turntable axis and
+// so detach the most)
+const PATCH_DEPTH = 12;
 const GROUND_Y = 872, FEET_Y = 866;   // the floor line and the soles, at 1× zoom
 
 // floating-chrome capsule chrome — same recipe as ModuleTasks
@@ -381,17 +386,29 @@ export function AnatomyBody() {
     // detail overlays are FLAT projections — they must be fully gone by ~63°
     // of rotation (or they float beside the silhouette) AND they fade out as
     // the arms rise (the patches can't follow the opened-arm pose)
+    // …and they TRACK the mesh through rotation: the turntable spins about the
+    // vertical screen axis at x=CX, so every front-surface point's x foreshortens
+    // by cos(phi) about that axis — a horizontal scale we can apply to the whole
+    // flat detail group, plus a small depth sweep so the forearms (which bulge
+    // forward) ride with their tubes instead of floating beside them.
+    const cf = Math.cos(phi), sf = Math.sin(phi);
     const front = frontRef.current;
     if (front) {
-      const f = Math.max(0, (Math.cos(phi) - 0.45) / 0.55) ** 1.6 * (1 - armRise);
+      const f = Math.max(0, (cf - 0.45) / 0.55) ** 1.6 * (1 - armRise);
       front.style.opacity = String(f);
       front.style.pointerEvents = f < 0.25 ? "none" : "";
+      front.setAttribute("transform",
+        `translate(${(CX + PATCH_DEPTH * sf).toFixed(2)} 0) scale(${cf.toFixed(4)} 1) translate(${-CX} 0)`);
     }
     const back = backRef.current;
     if (back) {
-      const b = Math.max(0, (-Math.cos(phi) - 0.45) / 0.55) ** 1.6 * (1 - armRise);
+      const b = Math.max(0, (-cf - 0.45) / 0.55) ** 1.6 * (1 - armRise);
       back.style.opacity = String(b);
       back.style.pointerEvents = b < 0.25 ? "none" : "";
+      // back detail lives in 180°-view space: it foreshortens by -cos(phi) about
+      // the axis and sweeps the opposite way
+      back.setAttribute("transform",
+        `translate(${(CX - PATCH_DEPTH * sf).toFixed(2)} 0) scale(${(-cf).toFixed(4)} 1) translate(${-CX} 0)`);
     }
     // the heart stays STATIONARY (front-facing, mid-chest) for now — it takes
     // its natural left seat and turns with the body once Organs arrives
