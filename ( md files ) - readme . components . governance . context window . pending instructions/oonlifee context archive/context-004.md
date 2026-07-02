@@ -5,12 +5,12 @@
 > the single-caret system, and the scrub-bar dev tooling. Written 2026-07-01.
 
 Everything below is about `artifacts/maths-practice`. Run + git basics are in [context-003.md](context-003.md)
-(unchanged: `pnpm exec vite --config vite.config.ts`, PORT 5000). **v8 is now the latest pushed
-snapshot** (v7 = finale features, v8 = consistency/optimization pass) — each version is its own
-PRIVATE GitHub repo `oonlynairaa/oonlyonee.life-vN` added as git remote `vN`; push the branch to
-`vN/main` (e.g. `git push v8 local-dev-rework:main`). Repos are created via the GitHub API using
-the token from git's credential manager (`gh` is NOT installed). Next version = v9. The dev server
-stops on session turnover — restart it.
+(unchanged: `pnpm exec vite --config vite.config.ts`, PORT 5000). **v9 is now the latest pushed
+snapshot** (v7 = finale, v8 = consistency pass, v9 = Task List v2 / Cues / Executive pathway /
+360° anatomy) — each version is its own PRIVATE GitHub repo `oonlynairaa/oonlyonee.life-vN` added
+as git remote `vN`; push the branch to `vN/main` (e.g. `git push v9 local-dev-rework:main`). Repos
+are created via the GitHub API using the token from git's credential manager (`gh` is NOT
+installed). Next version = v10. The dev server stops on session turnover — restart it.
 
 ## The one caret system (app-wide)
 - **`src/components/DefaultCaret.tsx`** — THE caret: a purple (`bg-primary`) rounded bar

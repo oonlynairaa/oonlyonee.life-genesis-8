@@ -543,8 +543,13 @@ function TopToolbar({
       <LayoutGroup>
       <motion.div
         layout
-        // the BUBBLE: width springs out FIRST with a touch of overshoot…
-        transition={{ layout: { type: "spring", stiffness: 420, damping: 24, mass: 0.9 } }}
+        // width leads: OPENING expands horizontally with NO overshoot (clean,
+        // no bubble) — the flap then extends downwards. CLOSING reverses it and
+        // the horizontal shortening is much softer and slower, with a little
+        // easing bounce as it settles back to the pill.
+        transition={{ layout: open
+          ? { type: "spring", stiffness: 340, damping: 38, mass: 1 }
+          : { type: "spring", stiffness: 140, damping: 20, mass: 1.1 } }}
         style={{ borderRadius: 26 }}
         className="pointer-events-auto overflow-hidden flex flex-col items-center bg-background/85 backdrop-blur-2xl border border-white/[0.06] shadow-[0_4px_24px_rgba(0,0,0,0.4),0_0_0_1px_rgba(255,255,255,0.03)]"
       >
@@ -559,17 +564,20 @@ function TopToolbar({
             <motion.div
               key="explain"
               initial={{ height: 0, opacity: 0 }}
-              // …then the flap drops a beat later on its own bouncy spring —
-              // two speeds, one shape (the fixed radius + clip keep it a bubble)
+              // once the width has led, the flap extends DOWNWARDS on a
+              // near-critical spring (no bounce) — a clean drop, not a bubble
               animate={{ height: "auto", opacity: 1,
                 transition: {
-                  height:  { type: "spring", stiffness: 360, damping: 25, delay: 0.1 },
+                  height:  { type: "spring", stiffness: 300, damping: 34, delay: 0.1 },
                   opacity: { duration: 0.25, delay: 0.16 },
                 } }}
+              // closing reverses it: the flap eases shut FIRST (gentle, no
+              // bounce), the text fading with it — then the width shortens back
+              // on the slow, softly-bouncing spring above
               exit={{ height: 0, opacity: 0,
                 transition: {
-                  height:  { type: "spring", stiffness: 460, damping: 36 },
-                  opacity: { duration: 0.14 },
+                  height:  { type: "spring", stiffness: 320, damping: 32 },
+                  opacity: { duration: 0.22 },
                 } }}
               className="w-[min(78vw,440px)]"
             >
