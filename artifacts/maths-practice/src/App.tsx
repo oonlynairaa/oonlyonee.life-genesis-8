@@ -34,7 +34,7 @@ import { ModuleTranscription }       from "@/modules/ModuleTranscription";
 import { ModuleSkills }              from "@/modules/ModuleSkills";
 import { ModuleSpider, SpiderIcon }  from "@/modules/ModuleSpider";
 import { ModuleExercise }            from "@/modules/ModuleExercise";
-import { AnatomyBody }               from "@/modules/AnatomyBody";
+import { BlenderBody }               from "@/modules/BlenderBody";
 import { ModuleFinance }             from "@/modules/ModuleFinance";
 import { ModuleHistory }             from "@/modules/ModuleHistory";
 import { ModuleWorldHistory }        from "@/modules/ModuleWorldHistory";
@@ -77,7 +77,7 @@ const MODULES: {
   { id: "politics",      label: "Politics",     description: "Understand systems of government, parties, elections and policy. Critical thinking about how decisions are made.",         Icon: Landmark,     Component: ModulePolitics },
   { id: "transcription", label: "Voice",        description: "Ambient voice transcription that maps your most-spoken words privately — so you can see your real vocabulary and fill gaps.", Icon: Mic,        Component: ModuleTranscription },
   { id: "exercise",      label: "Exercise",     description: "Structured movement practice. Log gym sessions and calisthenics with progressive tracking.",                               Icon: Dumbbell,     Component: ModuleExercise },
-  { id: "body",          label: "Body",         description: "Interactive 3D body — explore the muscular system group by group, with more systems to come.",                             Icon: PersonStanding, Component: AnatomyBody, fill: true },
+  { id: "body",          label: "Body",         description: "Interactive 3D body — explore the muscular system group by group, with more systems to come.",                             Icon: PersonStanding, Component: BlenderBody, fill: true },
   { id: "finance",       label: "Finance",      description: "Receipt tracker. Log expenses, view category breakdowns and review your monthly spending at a glance.",                    Icon: Wallet,       Component: ModuleFinance },
   { id: "history",       label: "Activity Log", description: "A chronological log of everything you have done across all modules — your full practice history.",                         Icon: Clock,        Component: ModuleHistory },
   { id: "worldhistory",  label: "History",      description: "World and country history — timelines, events and context spanning from ancient civilisations to the present.",            Icon: Globe,        Component: ModuleWorldHistory },
@@ -1482,7 +1482,7 @@ function ZBodyCard() {
           <motion.div key="body" className="absolute inset-0 flex flex-col"
             initial={{ opacity: 0 }} animate={{ opacity: 1 }}
             transition={{ duration: 0.7, ease: "easeInOut", delay: 0.15 }}>
-            <AnatomyBody />
+            <BlenderBody />
           </motion.div>
         )}
       </AnimatePresence>
