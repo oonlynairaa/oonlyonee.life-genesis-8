@@ -978,10 +978,14 @@ function NavCapsule({
   // Wheel-momentum state (read inside the rAF without re-subscribing the listener)
   const activeIdRef = useRef(activeId);
   useEffect(() => { activeIdRef.current = activeId; }, [activeId]);
-  const scrollPos = useRef(0);   // fractional module index
+  const scrollPos = useRef(0);   // fractional module index — THE single source of truth for the visual track
   const scrollVel = useRef(0);   // modules / second
   const momRaf    = useRef(0);
   const momLastT  = useRef(0);
+  const wheelAccum = useRef(0);  // sub-notch wheel-delta accumulator (tiny deltas never dropped)
+  const targetIdx  = useRef(0);  // the integer module the glide is settling ON (accumulated notches)
+  const modsRef       = useRef<ModuleId[]>([]);        // live scrollable module list — read by the mount-only rAF
+  const setActiveIdRef = useRef(setActiveId);          // live setter — so the glide never re-subscribes
   // No hold delay: items are always draggable. A stationary press is a click;
   // movement transitions straight into a drag (framer's built-in drag threshold).
 
@@ -1039,61 +1043,76 @@ function NavCapsule({
   // spin-wheel (the harder the flick, the further); scrolling the other way
   // instantly cancels and reverses. The floating strip (spring-following activeId)
   // glides along with the same momentum.
+  // live values the mount-only momentum loop reads through refs (so a re-render from
+  // stepTo NEVER re-subscribes the wheel listener / cancels the rAF mid-glide)
+  const scrollMods = useMemo(() => navItems.flatMap(n =>
+    n.type === "module" ? [n.id as ModuleId] :
+    n.type === "pair"   ? (["intro", "body"] as ModuleId[]) : []), [navItems]);
+  modsRef.current = scrollMods;
+  setActiveIdRef.current = setActiveId;
   useEffect(() => {
     const el = capsuleRef.current;
     if (!el) return;
-    const mods = navItems.flatMap(n =>
-      n.type === "module" ? [n.id as ModuleId] :
-      n.type === "pair"   ? (["intro", "body"] as ModuleId[]) : []);
-    if (mods.length === 0) return;
-    const clampP = (p: number) => Math.max(0, Math.min(mods.length - 1, p));
-    const stepTo = (idx: number) => { const id = mods[idx]; if (id && id !== activeIdRef.current) setActiveId(id); };
+    const clampP = (p: number) => Math.max(0, Math.min(modsRef.current.length - 1, p));
+    const stepTo = (idx: number) => { const id = modsRef.current[idx]; if (id && id !== activeIdRef.current) setActiveIdRef.current(id); };
+    // ── "curling stone on a smooth rail" — a target-based glide that ALWAYS lands on a module ──
+    // scrollPos is the ONE source of truth; stepTo(round(scrollPos)) drives activeId (nav
+    // highlight AND card) every frame. Each notch nudges an INTEGER target; a critically-
+    // over-damped spring carries scrollPos there — weighty, but it can never overshoot and roll
+    // back. A single notch steps exactly one; a flick accumulates notches + velocity and glides
+    // across several before easing in; opposite input bleeds momentum and pulls the target back.
+    const K = 58, DAMP = 2.15 * Math.sqrt(58), KICK = 6.2, MAXV = 46, NOTCH = 90;
     const loop = (now: number) => {
-      const dt = Math.min(0.04, (now - momLastT.current) / 1000); momLastT.current = now;
-      scrollPos.current = scrollPos.current + scrollVel.current * dt;
-      scrollVel.current *= Math.pow(0.935, dt * 60);                    // friction → long ease-out glide (softer = further coast)
-      // soft end guardrails (rubber-band) — replaces the hard vel=0 at the ends
-      const min = 0, max = mods.length - 1;
-      if (scrollPos.current < min || scrollPos.current > max) {
-        const over = scrollPos.current < min ? scrollPos.current - min : scrollPos.current - max;
-        scrollVel.current *= 0.6;                                       // heavy damping past the edge
-        scrollPos.current -= over * 0.5;                               // pull back toward the edge
+      const dt = Math.min(0.03, (now - momLastT.current) / 1000); momLastT.current = now;
+      const tgt = targetIdx.current;
+      const before = tgt - scrollPos.current;
+      scrollVel.current += (-K * (scrollPos.current - tgt) - DAMP * scrollVel.current) * dt;
+      scrollPos.current += scrollVel.current * dt;
+      // hard no-overshoot guard → the stone settles into the divot, never past it
+      if (before !== 0 && Math.sign(tgt - scrollPos.current) !== Math.sign(before)) {
+        scrollPos.current = tgt; scrollVel.current = 0;
       }
-      trackXCtl.current.set(-scrollPos.current * SRef.current);        // ← fractional coast, every frame
-      stepTo(Math.round(clampP(scrollPos.current)));                  // activeId highlight + heavy-defer only
-      if (Math.abs(scrollVel.current) < 0.5) {                        // slowed → snap to exact slot (lower = coasts longer)
-        scrollVel.current = 0;
-        const t = clampP(Math.round(scrollPos.current));
-        scrollPos.current = t;
-        trackXCtl.current.springTo(t);                                 // tiny magnetic snap
-        stepTo(t);
-        momRaf.current = 0;
-        momActiveRef.current = false;
+      trackXCtl.current.set(-scrollPos.current * SRef.current);        // fractional coast, every frame
+      stepTo(clampP(Math.round(scrollPos.current)));                  // activeId = nearest module, live
+      if (Math.abs(scrollPos.current - tgt) < 0.0015 && Math.abs(scrollVel.current) < 0.03) {
+        scrollPos.current = tgt; scrollVel.current = 0;
+        trackXCtl.current.set(-tgt * SRef.current);                    // pixel-exact centre on the module
+        stepTo(tgt);
+        momRaf.current = 0; momActiveRef.current = false;
         return;
       }
       momRaf.current = requestAnimationFrame(loop);
     };
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault();
-      const d = e.deltaY || e.deltaX;
-      if (!d) return;
-      if (momRaf.current === 0) scrollPos.current = mods.indexOf(activeIdRef.current);   // resync after a click
-      const dir = Math.sign(d);
-      if (scrollVel.current !== 0 && dir !== Math.sign(scrollVel.current)) scrollVel.current = 0;   // reverse → cancel instantly
-      scrollVel.current += dir * (2.5 + Math.min(4, Math.abs(d) / 40));  // impulse; rapid notches accumulate → flick
-      scrollVel.current = Math.max(-55, Math.min(55, scrollVel.current)); // cap top speed
-      // one gentle notch from rest → a deliberate single hop, not a coast
-      if (momRaf.current === 0 && Math.abs(scrollVel.current) <= 3.0) {
-        const t = clampP(Math.round(scrollPos.current + dir));
-        scrollPos.current = t; scrollVel.current = 0;
-        trackXCtl.current.springTo(t); stepTo(t);
-        return;
-      }
+    const start = () => {
       if (momRaf.current === 0) { momActiveRef.current = true; momLastT.current = performance.now(); momRaf.current = requestAnimationFrame(loop); }
     };
+    const applyNotches = (n: number) => {
+      if (scrollVel.current !== 0 && Math.sign(n) !== Math.sign(scrollVel.current)) scrollVel.current *= 0.35;  // reverse bleeds momentum
+      targetIdx.current = clampP(targetIdx.current + n);              // accumulate notches → farther glide
+      scrollVel.current = Math.max(-MAXV, Math.min(MAXV, scrollVel.current + n * KICK));  // immediate, tactile kick
+      start();
+    };
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const raw = e.deltaY || e.deltaX;
+      if (!raw) return;
+      const px = e.deltaMode === 1 ? raw * 16 : e.deltaMode === 2 ? raw * (el.clientHeight || 480) : raw;  // normalise to px
+      if (momRaf.current === 0) {                                     // idle → re-lock the float truth to the committed module
+        const i = modsRef.current.indexOf(activeIdRef.current);
+        if (i >= 0) { scrollPos.current = i; targetIdx.current = i; scrollVel.current = 0; }
+      }
+      if (wheelAccum.current !== 0 && Math.sign(px) !== Math.sign(wheelAccum.current)) wheelAccum.current = 0;  // clear stale opposite remainder → reverse registers at once
+      wheelAccum.current += px;                                       // tiny deltas are NEVER dropped
+      const n = Math.trunc(wheelAccum.current / NOTCH);              // whole notches emit, remainder carries
+      if (n === 0) return;
+      wheelAccum.current -= n * NOTCH;
+      applyNotches(n);
+    };
     el.addEventListener("wheel", onWheel, { passive: false });
-    return () => { el.removeEventListener("wheel", onWheel); cancelAnimationFrame(momRaf.current); momRaf.current = 0; momActiveRef.current = false; };
-  }, [navItems, setActiveId]);
+    return () => { el.removeEventListener("wheel", onWheel); cancelAnimationFrame(momRaf.current); momRaf.current = 0; momActiveRef.current = false; wheelAccum.current = 0; };
+    // MOUNT-ONLY: reads live mods/setActiveId via refs → a re-render can't kill the glide
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Close manager on outside click
   useEffect(() => {
@@ -1928,9 +1947,12 @@ function AppInner() {
   }, [trackX]);
   // click / programmatic jump → spring the track to the new slot (a live flick owns it otherwise)
   useEffect(() => {
-    if (momActiveRef.current) return;
-    trackXCtl.current.springTo(seqIdx);
-    const id = window.setTimeout(() => setFromIdx(seqIdx), 520);     // ~TRACK_SPRING; releases neighbour shells
+    // A live glide OWNS trackX (skip the spring so they don't fight). During a glide keep
+    // `fromIdx` locked to `seqIdx` (0ms) so the render window stays a clean 3-card neighbourhood
+    // that follows the track — no stale spanning shells / split layout. A click-jump keeps the
+    // ~520ms lag so the strip slides continuously through the intermediate slots.
+    if (!momActiveRef.current) trackXCtl.current.springTo(seqIdx);
+    const id = window.setTimeout(() => setFromIdx(seqIdx), momActiveRef.current ? 0 : 520);
     return () => window.clearTimeout(id);
   }, [seqIdx]);
   // resize / expand → re-point x instantly (the old declarative animate did this for free)
@@ -1985,9 +2007,11 @@ function AppInner() {
 
   return (
     <HintContext.Provider value={false}>
-    <div ref={mainRef} className="h-[100dvh] bg-background overflow-hidden relative">
-      <main className="absolute inset-0 overflow-hidden" style={mainStyle}>
-        <div ref={stageRef} className="relative h-full">
+    <div ref={mainRef} className="h-[100dvh] bg-background overflow-clip relative">
+      {/* overflow-CLIP (not hidden): clips the carousel WITHOUT making a scroll container, so
+          focus-into-view / stray wheel can never scroll the stage horizontally off-centre. */}
+      <main className="absolute inset-0 overflow-clip" style={mainStyle}>
+        <div ref={stageRef} className="relative h-full overflow-clip">
           {active.bare ? (
             <div className="w-full h-full"><active.Component /></div>
           ) : (
@@ -2009,8 +2033,9 @@ function AppInner() {
               const cardW  = Math.min(stageW - pad * 2, (cardExpanded ? 80 : 64) * remPx, stageW - 2 * peekPx - 2 * CARD_GAP);
               const S      = stageW / 2 + cardW / 2 - peekPx;                      // slot pitch (centre→centre)
               SRef.current = S;                                                    // live pitch for the momentum rAF
-              const lo = Math.max(0, Math.min(fromIdx, seqIdx) - 1);
-              const hi = Math.min(modSeq.length - 1, Math.max(fromIdx, seqIdx) + 1);
+              const fEff = Math.max(seqIdx - 4, Math.min(seqIdx + 4, fromIdx));   // bound the slide-through span → never a huge/split window
+              const lo = Math.max(0, Math.min(fEff, seqIdx) - 1);
+              const hi = Math.min(modSeq.length - 1, Math.max(fEff, seqIdx) + 1);
               const idxs: number[] = [];
               for (let i = lo; i <= hi; i++) idxs.push(i);
               return (
