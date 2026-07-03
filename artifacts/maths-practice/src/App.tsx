@@ -969,6 +969,13 @@ function NavCapsule({
   const binRef        = useRef<HTMLDivElement>(null);
   const folderDropRef = useRef<HTMLDivElement>(null);
   const isDraggingRef = useRef(false);
+  // Wheel-momentum state (read inside the rAF without re-subscribing the listener)
+  const activeIdRef = useRef(activeId);
+  useEffect(() => { activeIdRef.current = activeId; }, [activeId]);
+  const scrollPos = useRef(0);   // fractional module index
+  const scrollVel = useRef(0);   // modules / second
+  const momRaf    = useRef(0);
+  const momLastT  = useRef(0);
   // No hold delay: items are always draggable. A stationary press is a click;
   // movement transitions straight into a drag (framer's built-in drag threshold).
 
@@ -1021,23 +1028,49 @@ function NavCapsule({
     return () => document.removeEventListener("pointermove", onMove);
   }, [isDragging]);
 
-  // Wheel → cycle modules
+  // Wheel → MOMENTUM scroll through modules. A single notch nudges one module; a
+  // fast flick builds velocity and COASTS through several, decelerating like a
+  // spin-wheel (the harder the flick, the further); scrolling the other way
+  // instantly cancels and reverses. The floating strip (spring-following activeId)
+  // glides along with the same momentum.
   useEffect(() => {
     const el = capsuleRef.current;
     if (!el) return;
+    const mods = navItems.flatMap(n =>
+      n.type === "module" ? [n.id as ModuleId] :
+      n.type === "pair"   ? (["intro", "body"] as ModuleId[]) : []);
+    if (mods.length === 0) return;
+    const clampP = (p: number) => Math.max(0, Math.min(mods.length - 1, p));
+    const stepTo = (idx: number) => { const id = mods[idx]; if (id && id !== activeIdRef.current) setActiveId(id); };
+    const loop = (now: number) => {
+      const dt = Math.min(0.04, (now - momLastT.current) / 1000); momLastT.current = now;
+      scrollPos.current = clampP(scrollPos.current + scrollVel.current * dt);
+      scrollVel.current *= Math.pow(0.90, dt * 60);                     // friction → deceleration
+      if (scrollPos.current <= 0 || scrollPos.current >= mods.length - 1) scrollVel.current = 0;  // stop at the ends
+      stepTo(Math.round(scrollPos.current));                           // land activeId as we pass each module
+      if (Math.abs(scrollVel.current) < 0.8) {                         // slowed enough → snap to nearest
+        scrollVel.current = 0;
+        scrollPos.current = Math.round(scrollPos.current);
+        stepTo(scrollPos.current);
+        momRaf.current = 0;
+        return;
+      }
+      momRaf.current = requestAnimationFrame(loop);
+    };
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      const delta = Math.sign(e.deltaY || e.deltaX);
-      const mods  = navItems.flatMap(n =>
-        n.type === "module" ? [n.id as ModuleId] :
-        n.type === "pair"   ? (["intro", "body"] as ModuleId[]) : []);
-      const idx   = mods.indexOf(activeId);
-      const next  = Math.max(0, Math.min(mods.length - 1, idx + delta));
-      if (next !== idx) setActiveId(mods[next]);
+      const d = e.deltaY || e.deltaX;
+      if (!d) return;
+      if (momRaf.current === 0) scrollPos.current = mods.indexOf(activeIdRef.current);   // resync after a click
+      const dir = Math.sign(d);
+      if (scrollVel.current !== 0 && dir !== Math.sign(scrollVel.current)) scrollVel.current = 0;   // reverse → cancel instantly
+      scrollVel.current += dir * (2.5 + Math.min(4, Math.abs(d) / 40));  // impulse; rapid notches accumulate → flick
+      scrollVel.current = Math.max(-55, Math.min(55, scrollVel.current)); // cap top speed
+      if (momRaf.current === 0) { momLastT.current = performance.now(); momRaf.current = requestAnimationFrame(loop); }
     };
     el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
-  }, [activeId, navItems, setActiveId]);
+    return () => { el.removeEventListener("wheel", onWheel); cancelAnimationFrame(momRaf.current); momRaf.current = 0; };
+  }, [navItems, setActiveId]);
 
   // Close manager on outside click
   useEffect(() => {
@@ -1946,8 +1979,13 @@ function AppInner() {
                           style={{
                             maxWidth: cardW,   // matches the slot-pitch geometry so neighbours never overlap
                             opacity: engaged && !isActiveCard ? 0 : 1,
-                            transform: engaged && !isActiveCard ? `translateX(${Math.sign(role || 1) * (peekPx + 90)}px)` : "none",
-                            transition: "opacity 0.45s ease, transform 0.55s cubic-bezier(0.22,1,0.36,1)",
+                            // active card sits slightly smaller as a PREVIEW and EXPANDS to
+                            // full size when clicked (engaged); neighbours ease out from
+                            // under it. All GPU-composited via the CSS transition.
+                            transform: isActiveCard
+                              ? `scale(${engaged ? 1 : 0.94})`
+                              : engaged ? `translateX(${Math.sign(role || 1) * (peekPx + 90)}px)` : "none",
+                            transition: "opacity 0.45s ease, transform 0.5s cubic-bezier(0.22,1,0.36,1)",
                           }}>
                           {/* purple aura — a diffuse RIM glow behind the active card */}
                           {isActiveCard && (
