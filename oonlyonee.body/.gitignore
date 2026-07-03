@@ -1,0 +1,3 @@
+# working blends can be large; the source écorché is 129MB (> GitHub 100MB limit)
+blend/*.blend
+renders/*.png
