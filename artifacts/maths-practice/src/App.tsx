@@ -928,7 +928,7 @@ function FolderPopup({
 // ─── NavCapsule ───────────────────────────────────────────────────────────────
 
 function NavCapsule({
-  activeId, setActiveId,
+  activeId, setActiveId, onLand,
   orderedIds, onReorder,
   hiddenIds, onToggleHidden,
   onOpenSettings, settingsOpen, onCloseSettings,
@@ -936,10 +936,11 @@ function NavCapsule({
   cardExpanded, setCardExpanded,
   folders, onDropBin, onDropFolder, onRenameFolder, onRemoveFromFolder,
   devMode, introPlaying,
-  trackXCtl, SRef, momActiveRef,
+  trackXCtl, SRef, momActiveRef, navCtlRef,
 }: {
   activeId:           ModuleId;
   setActiveId:        (id: ModuleId) => void;
+  onLand:             (id: ModuleId) => void;
   orderedIds:         string[];
   onReorder:          (ids: string[]) => void;
   hiddenIds:          ModuleId[];
@@ -961,6 +962,7 @@ function NavCapsule({
   trackXCtl:          React.MutableRefObject<{ set: (px: number) => void; springTo: (i: number) => void }>;
   SRef:               React.MutableRefObject<number>;
   momActiveRef:       React.MutableRefObject<boolean>;
+  navCtlRef:          React.MutableRefObject<{ glideTo: (id: ModuleId) => void; stop: () => void }>;
 }) {
   const [hoveredId,      setHoveredId]      = useState<string | null>(null);
   const [hoveredRect,    setHoveredRect]    = useState<DOMRect | null>(null);
@@ -984,8 +986,10 @@ function NavCapsule({
   const momLastT  = useRef(0);
   const wheelAccum = useRef(0);  // sub-notch wheel-delta accumulator (tiny deltas never dropped)
   const targetIdx  = useRef(0);  // the integer module the glide is settling ON (accumulated notches)
+  const lastWheelT = useRef(0);  // ms of the previous wheel event (gap → a fresh deliberate hair-scroll)
   const modsRef       = useRef<ModuleId[]>([]);        // live scrollable module list — read by the mount-only rAF
-  const setActiveIdRef = useRef(setActiveId);          // live setter — so the glide never re-subscribes
+  const setActiveIdRef = useRef(setActiveId);          // live RAW setter (pass-through) — so the glide never re-subscribes
+  const onLandRef     = useRef(onLand);                // live "landed" callback — logs only when the glide settles
   // No hold delay: items are always draggable. A stationary press is a click;
   // movement transitions straight into a drag (framer's built-in drag threshold).
 
@@ -1050,6 +1054,7 @@ function NavCapsule({
     n.type === "pair"   ? (["intro", "body"] as ModuleId[]) : []), [navItems]);
   modsRef.current = scrollMods;
   setActiveIdRef.current = setActiveId;
+  onLandRef.current = onLand;
   useEffect(() => {
     const el = capsuleRef.current;
     if (!el) return;
@@ -1078,6 +1083,7 @@ function NavCapsule({
         scrollPos.current = tgt; scrollVel.current = 0;
         trackXCtl.current.set(-tgt * SRef.current);                    // pixel-exact centre on the module
         stepTo(tgt);
+        const landed = modsRef.current[tgt]; if (landed) onLandRef.current(landed);   // log the visit ONLY on landing
         momRaf.current = 0; momActiveRef.current = false;
         return;
       }
@@ -1092,20 +1098,53 @@ function NavCapsule({
       scrollVel.current = Math.max(-MAXV, Math.min(MAXV, scrollVel.current + n * KICK));  // immediate, tactile kick
       start();
     };
+    // clicks glide through the SAME controller as the wheel → nav + card move together, one
+    // trackX driver only (no spring-vs-momentum fight, so a click can never strand the card).
+    const glideTo = (id: ModuleId) => {
+      const i = modsRef.current.indexOf(id);
+      if (i < 0) { setActiveIdRef.current(id); return; }
+      if (momRaf.current === 0) { const c = modsRef.current.indexOf(activeIdRef.current); if (c >= 0) scrollPos.current = c; }
+      const dist = i - scrollPos.current;
+      targetIdx.current = clampP(i);
+      // SET (not add) toward the click → an in-flight glide redirects to the click instantly
+      scrollVel.current = Math.max(-MAXV, Math.min(MAXV, Math.sign(dist) * KICK * Math.min(5, Math.max(1, Math.abs(dist)))));
+      start();
+    };
+    navCtlRef.current = {
+      glideTo,
+      stop: () => { cancelAnimationFrame(momRaf.current); momRaf.current = 0; momActiveRef.current = false; scrollVel.current = 0; wheelAccum.current = 0; },
+    };
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       const raw = e.deltaY || e.deltaX;
       if (!raw) return;
       const px = e.deltaMode === 1 ? raw * 16 : e.deltaMode === 2 ? raw * (el.clientHeight || 480) : raw;  // normalise to px
+      const dir = Math.sign(px);
+      const now = performance.now();
+      const gap = now - lastWheelT.current; lastWheelT.current = now;
       if (momRaf.current === 0) {                                     // idle → re-lock the float truth to the committed module
         const i = modsRef.current.indexOf(activeIdRef.current);
         if (i >= 0) { scrollPos.current = i; targetIdx.current = i; scrollVel.current = 0; }
       }
-      if (wheelAccum.current !== 0 && Math.sign(px) !== Math.sign(wheelAccum.current)) wheelAccum.current = 0;  // clear stale opposite remainder → reverse registers at once
-      wheelAccum.current += px;                                       // tiny deltas are NEVER dropped
-      const n = Math.trunc(wheelAccum.current / NOTCH);              // whole notches emit, remainder carries
+      // reversing relative to where we're heading → drop momentum NOW (instant direction change, no delay)
+      const heading = Math.sign(targetIdx.current - scrollPos.current) || Math.sign(scrollVel.current);
+      const reversing = heading !== 0 && dir !== heading;
+      if (reversing) { scrollVel.current = 0; wheelAccum.current = 0; }
+      let n: number;
+      if (gap > 70 || reversing) {
+        // a fresh, deliberate hair-scroll (or a reversal): register IMMEDIATELY, exactly one —
+        // magnitude-INDEPENDENT so the tiniest notch the mouse can emit is never in a dead-zone;
+        // only a genuine hard single flick (huge delta) steps more than one.
+        n = dir * Math.max(1, Math.round(Math.abs(px) / 220));
+        wheelAccum.current = 0;
+      } else {
+        // rapid continuous burst (flick / high-res wheel) → accumulate; whole notches emit
+        if (Math.sign(px) !== Math.sign(wheelAccum.current)) wheelAccum.current = 0;
+        wheelAccum.current += px;
+        n = Math.trunc(wheelAccum.current / NOTCH);
+        if (n !== 0) wheelAccum.current -= n * NOTCH;
+      }
       if (n === 0) return;
-      wheelAccum.current -= n * NOTCH;
       applyNotches(n);
     };
     el.addEventListener("wheel", onWheel, { passive: false });
@@ -1390,14 +1429,18 @@ function NavCapsule({
             if (item.type === "pair") {
               const seg = (id: ModuleId, Icon: React.ComponentType<{ className?: string }>) => (
                 <button
-                  onClick={() => { if (!isDraggingRef.current) setActiveId(id); }}
+                  onClick={() => { if (!isDraggingRef.current) navCtlRef.current.glideTo(id); }}
                   data-testid={`nav-${id}`}
-                  className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 transition-all duration-200 ${
+                  className={`relative w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 transition-all duration-200 ${
                     activeId === id
-                      ? "bg-primary text-primary-foreground shadow-md shadow-primary/40"
+                      ? "text-primary-foreground"
                       : "text-muted-foreground opacity-50 hover:opacity-100 hover:bg-white/[0.07] hover:text-foreground"}`}
                 >
-                  <JiggleIcon Icon={Icon} />
+                  {activeId === id && (
+                    <motion.div layoutId="navPill" className="absolute inset-0 rounded-lg bg-primary shadow-md shadow-primary/40"
+                      transition={{ type: "spring", stiffness: 440, damping: 36 }} />
+                  )}
+                  <span className="relative z-10 flex items-center justify-center"><JiggleIcon Icon={Icon} /></span>
                 </button>
               );
               return (
@@ -1463,17 +1506,22 @@ function NavCapsule({
                 onMouseLeave={onLeave}
               >
                 <button
-                  onClick={() => { if (!isDraggingRef.current) setActiveId(id); }}
+                  onClick={() => { if (!isDraggingRef.current) navCtlRef.current.glideTo(id); }}
                   data-testid={`nav-${id}`}
-                  className={`${btnBase} ${
+                  className={`${btnBase} relative ${
                     isActive
-                      ? "bg-primary text-primary-foreground shadow-md shadow-primary/40"
+                      ? "text-primary-foreground"
                       : isItemDragging
                         ? "bg-white/15 text-foreground ring-1 ring-white/25 backdrop-blur-2xl shadow-[0_18px_50px_rgba(0,0,0,0.6)] cursor-grabbing"
                         : "text-muted-foreground opacity-50 hover:opacity-100 hover:bg-white/[0.07] hover:text-foreground cursor-grab"
                   }`}
                 >
-                  <JiggleIcon Icon={Icon} />
+                  {/* one shared pill GLIDES between modules (matching the card slide) instead of the bg jumping */}
+                  {isActive && !isItemDragging && (
+                    <motion.div layoutId="navPill" className="absolute inset-0 rounded-xl bg-primary shadow-md shadow-primary/40"
+                      transition={{ type: "spring", stiffness: 440, damping: 36 }} />
+                  )}
+                  <span className="relative z-10 flex items-center justify-center"><JiggleIcon Icon={Icon} /></span>
                 </button>
               </Reorder.Item>
             );
@@ -1527,7 +1575,7 @@ function NavCapsule({
                 anchorRect={folderAnchor}
                 navPosition={navPosition}
                 activeId={activeId}
-                onSelectModule={id => { setActiveId(id); setOpenFolderId(null); }}
+                onSelectModule={id => { navCtlRef.current.glideTo(id); setOpenFolderId(null); }}
                 onRename={name => onRenameFolder(openFolderId, name)}
                 onRemoveModule={id => onRemoveFromFolder(openFolderId, id)}
               />
@@ -1977,10 +2025,14 @@ function AppInner() {
     return () => window.clearTimeout(settleTimer.current);
   }, [seqIdx]);
 
-  const handleSetActiveId = (id: ModuleId) => {
-    setActiveId(id);   // switch NOW — the row must start sliding this frame
-    // bookkeeping (two localStorage JSON round-trips) waits for idle time so
-    // rapid module-to-module clicks stay smooth
+  // navCtl: the wheel-momentum controller (owned by NavCapsule) — clicks glide through it too
+  const navCtlRef = useRef<{ glideTo: (id: ModuleId) => void; stop: () => void }>({ glideTo: () => {}, stop: () => {} });
+  // commitActive = the RAW commit (state + bookkeeping) the momentum loop calls as it passes each
+  // module; pickModule = a CLICK → glide to it through the same controller (nav + card together).
+  const pickModule = (id: ModuleId) => navCtlRef.current.glideTo(id);
+  // logVisit = bookkeeping only, fired when the glide LANDS (not for every module it passes over,
+  // which would re-inflate the activity log / skills tracking during a multi-module glide).
+  const logVisit = (id: ModuleId) => {
     const idle = (window as Window & { requestIdleCallback?: (cb: () => void) => void }).requestIdleCallback ?? ((cb: () => void) => setTimeout(cb, 0));
     idle(() => {
       const noTrack = new Set<ModuleId>(["skills", "history", "spider"]);
@@ -2109,7 +2161,7 @@ function AppInner() {
                             <button
                               aria-label={`Go to ${m.label}`}
                               title={m.label}
-                              onClick={() => handleSetActiveId(id)}
+                              onClick={() => pickModule(id)}
                               className="group pointer-events-auto absolute inset-0 z-40 rounded-3xl cursor-pointer bg-transparent"
                             >
                               <span
@@ -2148,7 +2200,8 @@ function AppInner() {
 
       <NavCapsule
         activeId={activeId}
-        setActiveId={handleSetActiveId}
+        setActiveId={setActiveId}
+        onLand={logVisit}
         orderedIds={orderedIds}
         onReorder={handleReorder}
         hiddenIds={hiddenIds}
@@ -2170,6 +2223,7 @@ function AppInner() {
         trackXCtl={trackXCtl}
         SRef={SRef}
         momActiveRef={momActiveRef}
+        navCtlRef={navCtlRef}
       />
     </div>
     </HintContext.Provider>
