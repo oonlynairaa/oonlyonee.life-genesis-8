@@ -40,7 +40,6 @@ const NUMPAD_KEYS = [
 ];
 
 const CUSTOM_DIGITS_KEY = "petra-maths-custom-digits";
-const DIFFICULTY_TIMER_MS = 20000;
 
 // ─── Question Generation ──────────────────────────────────────────────────────
 
@@ -101,42 +100,18 @@ export function MathsPractice() {
     Math.max(1, Math.min(6, parseInt(localStorage.getItem(CUSTOM_DIGITS_KEY) ?? "3", 10)))
   );
 
-  // ── Capsule + timer state ────────────────────────────────────────────────
-  const [difficultyVisible, setDifficultyVisible] = useState(false);
-  const [timerProgress, setTimerProgress] = useState(1);
   const [hoveredDiff, setHoveredDiff] = useState<Difficulty | null>(null);
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // ── Init ─────────────────────────────────────────────────────────────────
   useEffect(() => {
     setQuestion(generateQuestion("easy", "add", customDigits));
   }, []);
 
-  // ── Timer logic ────────────────────────────────────────────────────────────
-  const clearTimer = useCallback(() => {
-    if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null; }
-  }, []);
-
-  const startDifficultyTimer = useCallback(() => {
-    clearTimer();
-    setDifficultyVisible(true);
-    setTimerProgress(1);
-
-    const start = Date.now();
-    timerRef.current = setInterval(() => {
-      const elapsed = Date.now() - start;
-      const remaining = Math.max(0, 1 - elapsed / DIFFICULTY_TIMER_MS);
-      setTimerProgress(remaining);
-      if (remaining <= 0) {
-        setDifficultyVisible(false);
-        clearTimer();
-      }
-    }, 50);
-  }, [clearTimer]);
-
-  const resetDifficultyTimer = useCallback(() => {
-    if (difficultyVisible) startDifficultyTimer();
-  }, [difficultyVisible, startDifficultyTimer]);
+  // Difficulty is PERSISTENT chrome now (shown while the card is engaged, like every
+  // other capsule in the app) — no timed reveal / auto-hide. These stay as no-ops so
+  // the existing interaction handlers keep working.
+  const startDifficultyTimer = useCallback(() => {}, []);
+  const resetDifficultyTimer = useCallback(() => {}, []);
 
   // ── Game logic ───────────────────────────────────────────────────────────
   const nextQuestion = useCallback((diff: Difficulty, op: Operation) => {
@@ -193,19 +168,20 @@ export function MathsPractice() {
   }, [handleKey]);
 
   // ── Render helpers ───────────────────────────────────────────────────────
-  // Pill selectors — same shape/size language as the other category selectors.
+  // Pill selectors — one consistent language with every other capsule in the app:
+  // font-mono, the standard active/inactive treatment, uniform pill geometry.
   const opBtnClass = (active: boolean) =>
-    `px-3.5 py-1.5 rounded-full text-sm font-bold font-mono transition-all duration-150 select-none ${
+    `w-9 h-8 flex items-center justify-center rounded-full text-sm font-mono font-semibold transition-all duration-200 select-none ${
       active
         ? "bg-primary text-primary-foreground shadow-sm shadow-primary/30"
-        : "text-muted-foreground/55 hover:text-foreground"
+        : "text-muted-foreground/55 hover:text-foreground hover:bg-white/[0.05]"
     }`;
 
   const diffBtnClass = (active: boolean) =>
-    `px-3 py-1.5 rounded-full text-[11px] font-semibold tracking-wide capitalize transition-all duration-150 select-none ${
+    `px-3 h-8 flex items-center rounded-full text-xs font-mono font-semibold capitalize transition-all duration-200 select-none ${
       active
         ? "bg-primary text-primary-foreground shadow-sm shadow-primary/30"
-        : "text-muted-foreground/55 hover:text-foreground"
+        : "text-muted-foreground/55 hover:text-foreground hover:bg-white/[0.05]"
     }`;
 
   if (!question) {
@@ -254,17 +230,8 @@ export function MathsPractice() {
             ))}
           </div>
 
-          {/* Difficulty — slides out */}
-          <AnimatePresence>
-            {difficultyVisible && (
-              <motion.div
-                initial={{ x: 20, opacity: 0, scale: 0.95 }}
-                animate={{ x: 0, opacity: 1, scale: 1 }}
-                exit={{ x: 20, opacity: 0, scale: 0.95 }}
-                transition={{ duration: 0.25, ease: "easeOut" }}
-                className="flex items-center gap-0.5 ml-1"
-                onMouseEnter={resetDifficultyTimer}
-              >
+          {/* Difficulty — persistent chrome, in one language with the operations */}
+          <div className="flex items-center gap-0.5 ml-1">
                 {/* Divider between ops and diff */}
                 <div className="w-px h-5 bg-white/10 mx-0.5 flex-shrink-0" />
 
@@ -309,19 +276,7 @@ export function MathsPractice() {
                     </AnimatePresence>
                   </div>
                 ))}
-              </motion.div>
-            )}
-          </AnimatePresence>
-
-          {/* Timer bar */}
-          {difficultyVisible && (
-            <div className="absolute bottom-0 left-3 right-3 h-[2px] rounded-full overflow-hidden">
-              <div
-                className="h-full bg-primary/50 rounded-full transition-all duration-100 ease-linear"
-                style={{ width: `${timerProgress * 100}%` }}
-              />
-            </div>
-          )}
+          </div>
         </div>
 
         {/* settings shortcut */}

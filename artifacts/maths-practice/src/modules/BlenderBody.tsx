@@ -375,17 +375,10 @@ export function BlenderBody() {
       if (cancelled) return;
       if (st.holder) st.scene.remove(st.holder);
       const model = gltf.scene;
-      const box = new THREE.Box3().setFromObject(model);              // bounds from the solid mesh
-      // render only the crease / panel-boundary edges (hide flat-panel triangulation) → engineered panel network
-      const lineMat = new THREE.LineBasicMaterial({ color: 0xd6d2ff, transparent: true, opacity: 0.85 });
-      const meshes: THREE.Mesh[] = [];
-      model.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) meshes.push(m); });
-      for (const m of meshes) {
-        const line = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, EDGE_ANGLE), lineMat);
-        line.applyMatrix4(m.matrix);
-        m.parent?.add(line);
-        m.visible = false;                                            // keep the mesh (for bounds) but draw only its edges
-      }
+      // original tessellated wireframe — every edge of the mesh (restart the tessellation from here)
+      const wire = new THREE.MeshBasicMaterial({ color: 0xd6d2ff, wireframe: true, transparent: true, opacity: 0.85 });
+      model.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.material = wire; });
+      const box = new THREE.Box3().setFromObject(model);
       const cc = box.getCenter(new THREE.Vector3());
       model.position.set(-cc.x, -cc.y, -cc.z);        // centre the mass on the holder's origin → rotates in place
       const holder = new THREE.Group();

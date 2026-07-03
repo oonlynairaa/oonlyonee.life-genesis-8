@@ -1160,19 +1160,18 @@ function NavCapsule({
         const i = modsRef.current.indexOf(activeIdRef.current);
         if (i >= 0) { scrollPos.current = i; targetIdx.current = i; }
       }
-      if (wheelAccum.current !== 0 && Math.sign(px) !== Math.sign(wheelAccum.current)) wheelAccum.current = 0;  // opposite → drop stale remainder
-      // a decisive event (or an isolated one) registers IMMEDIATELY, exactly one notch (no dead-zone,
-      // magnitude-independent); only tiny high-res deltas accumulate — none are ever discarded.
+      if (wheelAccum.current !== 0 && Math.sign(px) !== Math.sign(wheelAccum.current)) wheelAccum.current = 0;  // reverse → drop stale opposite remainder
+      // ALWAYS accumulate first so sub-notch progress is never discarded. A decisive/isolated event
+      // registers ≥1 notch immediately (no dead-zone); tiny high-res deltas accumulate to a notch.
       let count: number;
+      wheelAccum.current += px;
       if (Math.abs(px) >= MIN_PX || gap > WINDOW) {
-        wheelAccum.current = 0;
         count = Math.max(1, Math.round(Math.abs(px) / 220));            // one, unless a genuinely huge single flick
       } else {
-        wheelAccum.current += px;
         count = Math.trunc(Math.abs(wheelAccum.current) / NOTCH);
-        wheelAccum.current -= Math.sign(wheelAccum.current) * count * NOTCH;
       }
       if (count === 0) return;
+      wheelAccum.current -= Math.sign(wheelAccum.current) * Math.min(count * NOTCH, Math.abs(wheelAccum.current));  // consume, KEEP the remainder
       const momentum = gap < WINDOW;                                    // within the window → Stage 2
       for (let k = 0; k < count; k++) commitStep(dir, momentum || k > 0, gap);
     };
