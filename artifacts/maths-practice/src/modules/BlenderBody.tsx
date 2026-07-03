@@ -20,10 +20,30 @@ import { ZoomIn, ZoomOut, RotateCcw, RotateCw, Crosshair, Hand, ChevronLeft, Che
 import { CardSlot, useCardCentered, useCardEngaged } from "@/components/CardSlots";
 import { MUSCLES, MUSCLE_ICONS, type MuscleId } from "@/modules/anatomyData";
 import { loadState as loadTasksState } from "@/modules/ModuleTasks";
+import { getDevMode, onDevModeChange } from "@/lib/devMode";
 
 const CAPSULE = "bg-background/85 backdrop-blur-2xl border border-white/[0.07] shadow-[0_4px_24px_rgba(0,0,0,0.4)]";
 const MODELS: Record<"male" | "female", string> = { male: "body_male.glb", female: "body_female.glb" };
 const url = (f: string) => `${import.meta.env.BASE_URL}models/${f}`;
+
+// ── Dev Mode: tessellation REFINEMENT system ─────────────────────────────────
+// Rather than asking which family, selecting a family emits its 5 strongest
+// premium directions as live-comparable candidate meshes. Progressive narrowing:
+// pick the closest, then it becomes the base for the next refinement round.
+type TessDir = { id: string; label: string; blurb: string };
+const TESS_FAMILIES: { family: string; dirs: TessDir[] }[] = [
+  {
+    family: "Engineered Panels",
+    dirs: [
+      { id: "1_biomech_armour",   label: "Biomech Armour",  blurb: "Interlocking medium plates" },
+      { id: "2_apple_industrial", label: "Apple Industrial", blurb: "Soft, seamless unibody panels" },
+      { id: "3_supercar_panels",  label: "Supercar",         blurb: "Flowing lengthwise panels" },
+      { id: "4_medical_exo",      label: "Medical Exo",      blurb: "Finer segmented functional plates" },
+      { id: "5_cybernetic_shell", label: "Cybernetic",       blurb: "Crisp geometric facets" },
+    ],
+  },
+];
+const dirUrl = (id: string) => url(`directions/${id}.glb`);
 
 const CATEGORIES = [{ id: "muscular", label: "Muscular" }] as const;
 type CategoryId = (typeof CATEGORIES)[number]["id"];
@@ -132,6 +152,9 @@ export function BlenderBody() {
   const [workoutSet, setWorkoutSet] = useState<Set<MuscleId>>(new Set());
   const [pickingDay, setPickingDay] = useState(false);
   const [sentMsg, setSentMsg] = useState<string | null>(null);
+  const [devMode, setDevModeState] = useState(getDevMode);
+  useEffect(() => onDevModeChange(setDevModeState), []);
+  const [variant, setVariant] = useState<string>("base");   // "base" | a TessDir id (dev tessellation preview)
 
   const centered = useCardCentered();
   const engaged = useCardEngaged();
@@ -347,7 +370,8 @@ export function BlenderBody() {
     setLoading(true);
     const loader = new GLTFLoader();
     let cancelled = false;
-    loader.load(url(MODELS[sex]), (gltf) => {
+    const modelUrl = variant === "base" ? url(MODELS[sex]) : dirUrl(variant);   // dev tessellation preview overrides
+    loader.load(modelUrl, (gltf) => {
       if (cancelled) return;
       if (st.holder) st.scene.remove(st.holder);
       const model = gltf.scene;
@@ -376,7 +400,7 @@ export function BlenderBody() {
       setLoading(false);
     }, undefined, () => setLoading(false));
     return () => { cancelled = true; };
-  }, [sex]);
+  }, [sex, variant]);
 
   // ── engagement state machine ───────────────────────────────────────────────
   //   parked → frozen at the front · preview → idle tour · engaged → settle+hold
@@ -535,6 +559,22 @@ export function BlenderBody() {
             </button>
           ))}
         </div>
+        {/* DEV: tessellation refinement — a family emits its 5 premium directions to compare live */}
+        {devMode && (
+          <div inert={muted} className={`flex flex-col gap-1.5 rounded-2xl p-2 max-w-[248px] ${CAPSULE} ${chrome}`}>
+            <div className="px-1 text-[9px] font-mono uppercase tracking-[0.15em] text-muted-foreground/55">Tess · {TESS_FAMILIES[0].family}</div>
+            <div className="flex flex-wrap gap-1">
+              <button onClick={() => setVariant("base")} title="Current canonical mesh"
+                className={`px-2 py-1 rounded-full text-[10px] font-mono font-semibold transition-colors ${
+                  variant === "base" ? "bg-primary text-primary-foreground" : "text-muted-foreground/70 hover:text-foreground"}`}>Base</button>
+              {TESS_FAMILIES[0].dirs.map(d => (
+                <button key={d.id} onClick={() => setVariant(d.id)} title={d.blurb}
+                  className={`px-2 py-1 rounded-full text-[10px] font-mono font-semibold transition-colors ${
+                    variant === d.id ? "bg-primary text-primary-foreground" : "text-muted-foreground/70 hover:text-foreground"}`}>{d.label}</button>
+              ))}
+            </div>
+          </div>
+        )}
       </CardSlot>
 
       {/* ── Muscle groups — left edge ── */}
