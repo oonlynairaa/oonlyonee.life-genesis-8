@@ -52,7 +52,7 @@ const NUDGE = 0.085;            // spin-button impulse (~quarter turn)
 const TILT_K = 0.009;          // rad/px — vertical drag → polar tilt (orbit mode)
 const POLAR_MIN = 0.14, POLAR_MAX = Math.PI - 0.14;   // keep off the poles (avoid the flip)
 const FOV = 35, FOV_HALF_TAN = Math.tan((FOV / 2) * Math.PI / 180);
-const FRONT_AZ = Math.PI;        // the .glb faces −Z, so the body presents its front at az = π (shown as 0°)
+const FRONT_AZ = Math.PI;        // the écorché .glb presents its front at az = π (shown as 0°)
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 
