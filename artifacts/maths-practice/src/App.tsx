@@ -1051,7 +1051,7 @@ function NavCapsule({
     const loop = (now: number) => {
       const dt = Math.min(0.04, (now - momLastT.current) / 1000); momLastT.current = now;
       scrollPos.current = scrollPos.current + scrollVel.current * dt;
-      scrollVel.current *= Math.pow(0.90, dt * 60);                     // friction → deceleration
+      scrollVel.current *= Math.pow(0.935, dt * 60);                    // friction → long ease-out glide (softer = further coast)
       // soft end guardrails (rubber-band) — replaces the hard vel=0 at the ends
       const min = 0, max = mods.length - 1;
       if (scrollPos.current < min || scrollPos.current > max) {
@@ -1061,7 +1061,7 @@ function NavCapsule({
       }
       trackXCtl.current.set(-scrollPos.current * SRef.current);        // ← fractional coast, every frame
       stepTo(Math.round(clampP(scrollPos.current)));                  // activeId highlight + heavy-defer only
-      if (Math.abs(scrollVel.current) < 0.8) {                        // slowed → snap to exact slot
+      if (Math.abs(scrollVel.current) < 0.5) {                        // slowed → snap to exact slot (lower = coasts longer)
         scrollVel.current = 0;
         const t = clampP(Math.round(scrollPos.current));
         scrollPos.current = t;
