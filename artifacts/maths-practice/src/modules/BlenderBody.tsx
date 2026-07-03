@@ -44,7 +44,7 @@ const LY_TOP = 130, LY_BOT = 866;
 const TAU = Math.PI * 2;
 const IDLE_SPEED = TAU / 14;    // rad/s — one tour every ~14s
 const BOB_HZ = 0.18;            // idle bob cycles/s
-const DECAY = 0.94;             // per-frame momentum decay (spin AND pan)
+const DECAY = 0.975;            // per-frame momentum decay (spin / pan / tilt) — higher = slower, smoother glide
 const SPIN_STOP = 0.0004;       // rad/frame — spin momentum cutoff
 const DRAG_K = 0.011;           // rad/px — horizontal drag → spin (~0.63°/px)
 const VEL_CAPTURE = 0.55;       // momentum seed = last frame's delta * this
@@ -179,11 +179,12 @@ export function BlenderBody() {
         return;
       }
       if (!drag) return;
-      const naz = drag.az + (e.clientX - drag.x) * DRAG_K;         // horizontal → spin
+      const hSign = st.free ? -1 : 1;                             // orbit inverts horizontal too
+      const naz = drag.az + (e.clientX - drag.x) * DRAG_K * hSign; // horizontal → spin
       st.rotVel = (naz - st.az) * VEL_CAPTURE;                     // momentum source
       st.az = naz;
-      if (st.free) {                                              // orbit → vertical drag TILTS (any angle)
-        const nP = clampPolar(drag.polar + (e.clientY - drag.y) * TILT_K);
+      if (st.free) {                                              // orbit → vertical drag TILTS (any angle, inverted)
+        const nP = clampPolar(drag.polar - (e.clientY - drag.y) * TILT_K);
         st.polarVel = (nP - st.polar) * VEL_CAPTURE;              // same momentum capture as the spin
         st.polar = nP;
       } else {                                                    // turntable → vertical drag PANS
@@ -516,13 +517,6 @@ export function BlenderBody() {
 
       {/* ── View controls — right edge ── */}
       <CardSlot slot="right">
-        {/* orbit toggle — off = turntable (drag pans), on = free orbit (drag tilts to any angle) */}
-        <button inert={muted} onClick={() => setFreeOrbit(v => !v)} role="switch" aria-checked={freeOrbit}
-          title={freeOrbit ? "Orbit on — drag up/down to view from any angle" : "Orbit off — drag up/down pans (turntable)"}
-          className={`w-10 h-10 flex items-center justify-center rounded-full transition-colors ${CAPSULE} ${chrome} ${
-            freeOrbit ? "!bg-primary text-primary-foreground shadow-sm shadow-primary/30" : "text-muted-foreground/70 hover:text-foreground"}`}>
-          <Orbit className="w-4 h-4" />
-        </button>
         <div className="relative" inert={muted}>
           <div className={`flex flex-col items-center rounded-full overflow-hidden ${CAPSULE} ${chrome}`}>
             <Ctrl onClick={resetAll} title="Recenter"><Crosshair className="w-4 h-4" /></Ctrl>
@@ -535,6 +529,13 @@ export function BlenderBody() {
             className={`absolute left-full top-0 ml-2 h-8 px-2.5 flex items-center rounded-full text-[10px] font-mono tabular-nums pointer-events-none ${CAPSULE}`}
             style={{ color: "rgba(255,255,255,0.55)" }}>0°</span>
         </div>
+        {/* orbit toggle — below the controls · off = turntable (drag pans), on = free orbit (drag tilts to any angle) */}
+        <button inert={muted} onClick={() => setFreeOrbit(v => !v)} role="switch" aria-checked={freeOrbit}
+          title={freeOrbit ? "Orbit on — drag up/down to view from any angle" : "Orbit off — drag up/down pans (turntable)"}
+          className={`w-10 h-10 flex items-center justify-center rounded-full transition-colors ${CAPSULE} ${chrome} ${
+            freeOrbit ? "!bg-primary text-primary-foreground shadow-sm shadow-primary/30" : "text-muted-foreground/70 hover:text-foreground"}`}>
+          <Orbit className="w-4 h-4" />
+        </button>
       </CardSlot>
 
       {/* Info panel — while a muscle is highlighted */}

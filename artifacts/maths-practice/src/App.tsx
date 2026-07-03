@@ -267,7 +267,32 @@ function SettingsRSVPSection({ rowClass, selectClass }: { rowClass: string; sele
 // Visible sliver of each parked neighbour — scales with the stage so it stays
 // noticeable on large screens (40px reads as nothing at 2000px wide).
 const peekFor = (stageW: number) => Math.max(44, Math.round(stageW * 0.05));
+
+// A cheap stand-in for a slot that is only sliding PAST (an intermediate on a
+// large jump, or a far window card): the module's glyph + name on a plain card
+// shell, no live module content. Keeps the strip continuous without mounting
+// every module between source and destination. Solid bg (no backdrop-blur) so a
+// row of them sliding by stays cheap on the GPU.
+function CardShell({ Icon, label }: { Icon: React.ComponentType<{ className?: string }>; label: string }) {
+  return (
+    <div className="absolute inset-0 rounded-3xl bg-background/90 border border-white/[0.07] shadow-[0_24px_80px_rgba(0,0,0,0.6)] flex flex-col items-center justify-center gap-3 pointer-events-none">
+      <Icon className="h-10 w-10 text-white/[0.12]" />
+      <span className="text-[11px] font-mono uppercase tracking-[0.25em] text-white/20">{label}</span>
+    </div>
+  );
+}
 const ROW_SPRING = { type: "spring" as const, stiffness: 300, damping: 34 };
+// Track slide: a DURATION-based spring so every switch takes ~the same time
+// regardless of jump distance. A stiffness/damping spring makes velocity scale
+// with displacement — huge jumps blur past like a teleport; this keeps a large
+// jump a deliberate, visible fluid slide while staying velocity-preserving (so
+// reversing mid-slide redirects instantly).
+const TRACK_SPRING = { type: "spring" as const, duration: 0.5, bounce: 0.008 };
+// Minimum gap (px) the track ALWAYS keeps between neighbouring cards. The card
+// width is capped so the slot pitch never drops below cardW + this — cards can
+// never overlap, at any window width. On wide screens the max-w cap binds first
+// and this is a no-op.
+const CARD_GAP = 24;
 
 // ─── Settings Panel ──────────────────────────────────────────────────────────
 
@@ -1769,7 +1794,6 @@ function AppInner() {
   // cards scatter. AnimatePresence's `custom` hands exiting cards the FRESH
   // direction (their own props are a render stale by the time they leave).
   const lastSeqIdx = useRef(seqIdx);
-  const seqJump = seqIdx - lastSeqIdx.current;
   // intro → body handoff CROSSFADES in place (they read as one module); the
   // flag lives for exactly the render that swaps the cards
   const fadeNav = useRef(false);
@@ -1815,6 +1839,29 @@ function AppInner() {
   const [engaged, setEngaged] = useState(false);
   useEffect(() => setEngaged(false), [activeId]);
 
+  // Continuous-track carousel: `fromIdx` is the slot the strip is sliding FROM.
+  // It lags `seqIdx` until the slide settles (onAnimationComplete), so the slots
+  // between source and destination render — as cheap shells — and the strip stays
+  // visually continuous across a large jump instead of teleporting/fading.
+  const [fromIdx, setFromIdx] = useState(seqIdx);
+
+  // While the strip is actively SLIDING (esp. a long scroll sweeping through many
+  // modules), heavy modules render as cheap shells instead of mounting — a scroll
+  // that passes over the ~4.7k-node Stack grid or the Body's WebGL scene no longer
+  // pays their mount cost mid-scroll (the source of the hitch). `settled` flips
+  // true a beat after the last switch, so they mount only once you actually land.
+  // `settledIdx` LAGS `seqIdx`: it only catches up 130ms after the last switch.
+  // Comparing the two DURING render (not via a post-commit effect) means the very
+  // first frame after a switch already reads "not settled" — so a heavy module is
+  // never mounted for the one render before an effect could defer it.
+  const [settledIdx, setSettledIdx] = useState(seqIdx);
+  const settleTimer = useRef(0);
+  useEffect(() => {
+    window.clearTimeout(settleTimer.current);
+    settleTimer.current = window.setTimeout(() => setSettledIdx(seqIdx), 130);
+    return () => window.clearTimeout(settleTimer.current);
+  }, [seqIdx]);
+
   const handleSetActiveId = (id: ModuleId) => {
     setActiveId(id);   // switch NOW — the row must start sliding this frame
     // bookkeeping (two localStorage JSON round-trips) waits for idle time so
@@ -1851,124 +1898,113 @@ function AppInner() {
           {active.bare ? (
             <div className="w-full h-full"><active.Component /></div>
           ) : (
-            /* ── the physical card row ─────────────────────────────────────────
-               prev / active / next are all REAL cards keyed by module id, each
-               animated to its slot. Switching re-slots them, so the same card
-               physically slides from centre to edge (and vice-versa) — nothing
-               crossfades. Entering/exiting far cards slide in/out beyond the
-               edges. */
-            <AnimatePresence initial={false} custom={{ jump: seqJump, fade: fadeNav.current }}>
-              {([[prevId, -1], [activeId, 0], [nextId, 1]] as Array<[ModuleId | null, -1 | 0 | 1]>)
-                .filter((e): e is [ModuleId, -1 | 0 | 1] => !!e[0] && stageW > 0)
-                .map(([id, role]) => {
-                  const m = MODULES.find(x => x.id === id)!;
-                  // Geometry must be REM-aware: the card's max-w-5xl/7xl are 64/80rem, and the
-                  // root font-size is not always 16px (e.g. browser font settings) — hard-coding
-                  // 1024/1280 once parked the slivers just past the screen edge.
-                  const pad   = stageW >= 40 * remPx ? 1.5 * remPx : 0.75 * remPx; // px-3 / sm:px-6
-                  const cardW = Math.min(stageW - pad * 2, (cardExpanded ? 80 : 64) * remPx);
-                  const peekPx  = peekFor(stageW);
-                  const parkedX = stageW / 2 + cardW / 2 - peekPx;          // sliver visible at the edge
-                  // While the main card is a PREVIEW it sits slightly SMALLER (0.94) so the
-                  // neighbours' slivers + badges are always clear of it at any window width.
-                  // ACTIVATING expands it to full size (the slight expansion) while the
-                  // neighbours ease fully out of frame, badges riding along.
-                  const slotX = role * (engaged ? parkedX + peekPx + 90 : parkedX);
-                  const isActiveCard = role === 0;
-                  // travel offset per jump kind: adjacent moves keep the short
-                  // beyond-the-edge hop; far jumps slide the whole trio one full
-                  // stage so the row reads as one continuous physical motion.
-                  // On NON-far transitions edge cards enter from / exit toward
-                  // their OWN side — this covers modSeq mutations (hide/unhide,
-                  // reorder, folder drops) where the unmounting card is not on
-                  // the jump side. The centre card has no edge slot, so it
-                  // follows the travel direction and must fully clear the stage
-                  // (and spawns IN PLACE when there was no jump, e.g. app load).
-                  const slideFor = (jump: number) => {
-                    const far = Math.abs(jump) > 1;
-                    const span = far ? stageW + cardW
-                               : role === 0 ? stageW / 2 + cardW
-                               : cardW * 0.9;
-                    const dir     = far ? Math.sign(jump) : (role !== 0 ? role : (jump === 0 ? 0 : Math.sign(jump)));
-                    const exitDir = far ? -Math.sign(jump) : (role !== 0 ? role : (jump === 0 ? 1 : -Math.sign(jump)));
-                    return { dir, span, exitDir };
-                  };
-                  return (
-                    <motion.div
-                      key={id}
-                      className="absolute inset-0 flex items-center justify-center px-3 sm:px-6 py-14"
-                      style={{ zIndex: isActiveCard ? 10 : 0 }}
-                      custom={{ jump: seqJump, fade: fadeNav.current }}
-                      variants={{
-                        enter: (c: { jump: number; fade: boolean }) =>
-                          c.fade ? { x: slotX, opacity: 0 } : { x: slotX + slideFor(c.jump).dir * slideFor(c.jump).span },
-                        exit: (c: { jump: number; fade: boolean }) =>
-                          c.fade ? { x: slotX, opacity: 0 } : { x: slotX + slideFor(c.jump).exitDir * slideFor(c.jump).span, opacity: 0.9 },
-                      }}
-                      initial="enter"
-                      animate={{ x: slotX, scale: isActiveCard ? (engaged ? 1 : 0.94) : 1, opacity: 1 }}
-                      exit="exit"
-                      transition={{ ...ROW_SPRING, opacity: { duration: 0.55, ease: "easeInOut" } }}
-                    >
-                      {/* the floating card is a fixed 16:10 rectangle — width
-                          leads (capped at max-w-5xl/7xl), height follows, so it
-                          floats centred rather than stretching to fill */}
-                      <div className={`relative w-full ${cardExpanded ? "max-w-7xl" : "max-w-5xl"} aspect-[16/10] max-h-full ${isActiveCard ? "" : "pointer-events-none"}`}>
-                        {/* purple aura — a diffuse RIM glow hugging the active card's edges (where
-                            the shadow sits), never visible through the card. Flares on activation,
-                            dims to a subtle-but-noticeable hold. box-shadow renders OUTSIDE only. */}
-                        {isActiveCard && (
-                          <motion.div
-                            className="pointer-events-none absolute inset-0 -z-10 rounded-3xl"
-                            initial={false}
-                            animate={engaged ? { opacity: [0, 1, 0.4] } : { opacity: 0 }}
-                            transition={engaged ? { duration: 3.2, times: [0, 0.14, 1], ease: "easeOut" } : { duration: 0.3 }}
-                            style={{ boxShadow: "0 0 26px 2px hsl(262 80% 64% / 0.55), 0 0 90px 18px hsl(262 78% 60% / 0.3), 0 0 200px 46px hsl(262 75% 58% / 0.16)" }}
-                          />
-                        )}
-                        {m.bare
-                          ? <div className="absolute inset-0 rounded-3xl bg-background/80 backdrop-blur-2xl border border-white/[0.08] shadow-[0_24px_80px_rgba(0,0,0,0.6)]" />
-                          : <CardEngagedProvider value={isActiveCard && engaged}>
-                              <CardCenteredProvider value={isActiveCard}>
-                                <CardSlotsRoot fill={m.fill} expanded={cardExpanded}>
-                                  {!devCards && m.id === "body"
-                                    ? <ZBodyCard />
-                                    : m.fill
-                                    ? <m.Component />
-                                    : <CenterScroll><m.Component /></CenterScroll>}
-                                </CardSlotsRoot>
-                              </CardCenteredProvider>
-                            </CardEngagedProvider>}
-                        {isActiveCard ? (
-                          /* preview mode — the active card is inert until clicked */
-                          !engaged && (
-                            <button
-                              aria-label={`Activate ${m.label}`}
-                              onClick={() => setEngaged(true)}
-                              className="pointer-events-auto absolute inset-0 z-40 rounded-3xl cursor-pointer bg-transparent"
+            /* ── Continuous card TRACK ──────────────────────────────────────────
+               Every visible module is a fixed slot in ONE horizontal strip.
+               Switching animates the strip's translateX (a single GPU-composited
+               transform) to centre the active slot, so cards can never cross,
+               overlap or fade — the whole strip slides as one rigid unit at any
+               jump distance. Reversing mid-slide just re-targets the spring, which
+               redirects from its current position + velocity (scroll direction
+               wins). Only active±1 (and the slot being left) mount real module
+               content; slots merely sliding PAST are cheap shells, so the DOM stays
+               light and performance is flat as modules grow. */
+            (() => {
+              if (stageW <= 0 || seqIdx < 0) return null;
+              const pad    = stageW >= 40 * remPx ? 1.5 * remPx : 0.75 * remPx;   // px-3 / sm:px-6
+              const peekPx = peekFor(stageW);
+              // width capped so the slot pitch always leaves a >= CARD_GAP gap → no overlap at any width
+              const cardW  = Math.min(stageW - pad * 2, (cardExpanded ? 80 : 64) * remPx, stageW - 2 * peekPx - 2 * CARD_GAP);
+              const S      = stageW / 2 + cardW / 2 - peekPx;                      // slot pitch (centre→centre)
+              const lo = Math.max(0, Math.min(fromIdx, seqIdx) - 1);
+              const hi = Math.min(modSeq.length - 1, Math.max(fromIdx, seqIdx) + 1);
+              const idxs: number[] = [];
+              for (let i = lo; i <= hi; i++) idxs.push(i);
+              return (
+                <motion.div
+                  className="absolute inset-0"
+                  style={{ willChange: "transform" }}
+                  animate={{ x: -seqIdx * S }}
+                  transition={TRACK_SPRING}
+                  onAnimationComplete={() => { if (fromIdx !== seqIdx) setFromIdx(seqIdx); }}
+                >
+                  {idxs.map(i => {
+                    const id = modSeq[i];
+                    const m = MODULES.find(x => x.id === id)!;
+                    const role = i - seqIdx;              // 0 = active, ±1 = neighbour slivers
+                    const isActiveCard = role === 0;
+                    const inWindow = Math.abs(role) <= 1 || i === fromIdx;   // active±1 + the slot we're leaving
+                    const heavy = id === "history" || id === "sheet" || id === "body";   // DOM / WebGL-heavy → shell while sliding
+                    const full = inWindow && (!heavy || settledIdx === seqIdx);
+                    return (
+                      <div key={id}
+                        className="absolute inset-y-0 left-0 right-0 flex items-center justify-center px-3 sm:px-6 py-14"
+                        style={{ transform: `translateX(${i * S}px)`, zIndex: isActiveCard ? 10 : 0 }}>
+                        {/* fixed 16:10 card; engaging eases the neighbours out from
+                            under it and fades them (CSS transition, GPU-composited) */}
+                        <div
+                          className={`relative w-full ${cardExpanded ? "max-w-7xl" : "max-w-5xl"} aspect-[16/10] max-h-full ${isActiveCard ? "" : "pointer-events-none"}`}
+                          style={{
+                            maxWidth: cardW,   // matches the slot-pitch geometry so neighbours never overlap
+                            opacity: engaged && !isActiveCard ? 0 : 1,
+                            transform: engaged && !isActiveCard ? `translateX(${Math.sign(role || 1) * (peekPx + 90)}px)` : "none",
+                            transition: "opacity 0.45s ease, transform 0.55s cubic-bezier(0.22,1,0.36,1)",
+                          }}>
+                          {/* purple aura — a diffuse RIM glow behind the active card */}
+                          {isActiveCard && (
+                            <motion.div
+                              className="pointer-events-none absolute inset-0 -z-10 rounded-3xl"
+                              initial={false}
+                              animate={engaged ? { opacity: [0, 1, 0.4] } : { opacity: 0 }}
+                              transition={engaged ? { duration: 3.2, times: [0, 0.14, 1], ease: "easeOut" } : { duration: 0.3 }}
+                              style={{ boxShadow: "0 0 26px 2px hsl(262 80% 64% / 0.55), 0 0 90px 18px hsl(262 78% 60% / 0.3), 0 0 200px 46px hsl(262 75% 58% / 0.16)" }}
                             />
-                          )
-                        ) : (
-                          /* parked neighbour — click anywhere on its sliver to slide to it;
-                             the badge rides the card's inner edge, so it travels WITH the card */
-                          <button
-                            aria-label={`Go to ${m.label}`}
-                            title={m.label}
-                            onClick={() => handleSetActiveId(id)}
-                            className="group pointer-events-auto absolute inset-0 z-40 rounded-3xl cursor-pointer bg-transparent"
-                          >
-                            <span
-                              className={`absolute top-1/2 -translate-y-1/2 ${role === -1 ? "right-0 translate-x-1/2" : "left-0 -translate-x-1/2"} flex h-12 w-12 items-center justify-center rounded-full border border-white/15 bg-background/90 shadow-[0_8px_28px_rgba(0,0,0,0.55)] backdrop-blur-xl transition-opacity duration-300 ${engaged ? "opacity-0" : "opacity-80 group-hover:opacity-100"}`}
+                          )}
+                          {!full
+                            ? <CardShell Icon={m.Icon} label={m.label} />
+                            : m.bare
+                            ? <div className="absolute inset-0 rounded-3xl bg-background/80 backdrop-blur-2xl border border-white/[0.08] shadow-[0_24px_80px_rgba(0,0,0,0.6)]" />
+                            : <CardEngagedProvider value={isActiveCard && engaged}>
+                                <CardCenteredProvider value={isActiveCard}>
+                                  <CardSlotsRoot fill={m.fill} expanded={cardExpanded}>
+                                    {!devCards && m.id === "body"
+                                      ? <ZBodyCard />
+                                      : m.fill
+                                      ? <m.Component />
+                                      : <CenterScroll><m.Component /></CenterScroll>}
+                                  </CardSlotsRoot>
+                                </CardCenteredProvider>
+                              </CardEngagedProvider>}
+                          {isActiveCard ? (
+                            /* preview mode — the active card is inert until clicked */
+                            !engaged && (
+                              <button
+                                aria-label={`Activate ${m.label}`}
+                                onClick={() => setEngaged(true)}
+                                className="pointer-events-auto absolute inset-0 z-40 rounded-3xl cursor-pointer bg-transparent"
+                              />
+                            )
+                          ) : (
+                            /* neighbour sliver — click to slide to it; badge rides its inner edge */
+                            <button
+                              aria-label={`Go to ${m.label}`}
+                              title={m.label}
+                              onClick={() => handleSetActiveId(id)}
+                              className="group pointer-events-auto absolute inset-0 z-40 rounded-3xl cursor-pointer bg-transparent"
                             >
-                              <m.Icon className="h-5 w-5 text-white/75" />
-                            </span>
-                          </button>
-                        )}
+                              <span
+                                className={`absolute top-1/2 -translate-y-1/2 ${role < 0 ? "right-0 translate-x-1/2" : "left-0 -translate-x-1/2"} flex h-12 w-12 items-center justify-center rounded-full border border-white/15 bg-background/90 shadow-[0_8px_28px_rgba(0,0,0,0.55)] backdrop-blur-xl transition-opacity duration-300 ${engaged ? "opacity-0" : "opacity-80 group-hover:opacity-100"}`}
+                              >
+                                <m.Icon className="h-5 w-5 text-white/75" />
+                              </span>
+                            </button>
+                          )}
+                        </div>
                       </div>
-                    </motion.div>
-                  );
-                })}
-            </AnimatePresence>
+                    );
+                  })}
+                </motion.div>
+              );
+            })()
           )}
         </div>
       </main>

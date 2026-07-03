@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Table2, FileText, Monitor, Pencil, Plus, Eraser, Trash2, Undo2, Download, Layers, WalletCards } from "lucide-react";
-import { CardSlot } from "@/components/CardSlots";
+import { CardSlot, useCardCentered } from "@/components/CardSlots";
 import { DefaultCaret } from "@/components/DefaultCaret";
 import { CaretInput } from "@/components/CaretInput";
 
@@ -146,6 +146,20 @@ function VirtualGrid({ cells, onChange }: { cells: Record<string, string>; onCha
           style={{ left: view.left, top: view.top, width: RHW, height: COLH, zIndex: 30 }} />
       </div>
     </div>
+  );
+}
+
+// A ZERO-cost stand-in for a parked / off-screen / mid-exit Stack card. The live
+// workspace is thousands of DOM nodes; a sliver only needs to LOOK like the grid,
+// so this is a single GPU-friendly div with a CSS grid background — no inputs.
+function SheetPreview() {
+  return (
+    <div className="absolute inset-0 opacity-70" style={{
+      backgroundImage:
+        "linear-gradient(to right, rgba(255,255,255,0.05) 1px, transparent 1px)," +
+        "linear-gradient(to bottom, rgba(255,255,255,0.05) 1px, transparent 1px)",
+      backgroundSize: `${CW}px ${CH}px`,
+    }} />
   );
 }
 
@@ -464,6 +478,7 @@ export function ModuleSheet() {
   const [activePileId, setActivePileId] = useState<string>(() => "");
   const [dir, setDir] = useState(1);
   const [pileMenu, setPileMenu] = useState(false);
+  const centered = useCardCentered();   // parked/off-screen cards skip the heavy workspace
 
   const pile  = piles.find(p => p.id === activePileId) ?? piles[0];
   const sheet = pile.sheets.find(s => s.id === pile.activeSheetId) ?? pile.sheets[0];
@@ -547,22 +562,32 @@ export function ModuleSheet() {
         </button>
       </CardSlot>
 
-      {/* Workspace — the ONLY thing inside the card; swipes on mode change */}
+      {/* Workspace — the ONLY thing inside the card; swipes on mode change.
+          The live "cells" workspace alone is ~4k DOM nodes (a grid of caret
+          inputs). A parked / off-screen / mid-exit card only shows a sliver, so
+          it renders a ZERO-cost CSS-grid placeholder instead. The heavy
+          interactive body mounts only when THIS is the centred card; sheet data
+          lives in localStorage, so nothing is lost while parked. This keeps rapid
+          module-switching from stacking multiple 4k-node cards. */}
       <div className="relative flex-1 overflow-hidden">
-        <AnimatePresence custom={dir} mode="wait" initial={false}>
-          <motion.div key={sheet.mode} custom={dir}
-            initial={{ x: dir > 0 ? 64 : -64, opacity: 0 }}
-            animate={{ x: 0, opacity: 1 }}
-            exit={{ x: dir > 0 ? -64 : 64, opacity: 0 }}
-            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-            className="absolute inset-0">
-            {sheet.mode === "cells"        && <VirtualGrid  cells={sheet.cells} onChange={cells => updateSheet({ cells })} />}
-            {sheet.mode === "sheet"        && <SheetPageSoon />}
-            {sheet.mode === "presentation" && <SlidesBody   slides={sheet.slides} onChange={slides => updateSheet({ slides })} />}
-            {sheet.mode === "draw"         && <DrawingBody  sheetId={sheet.id} value={sheet.drawing} onChange={drawing => updateSheet({ drawing })} />}
-            {sheet.mode === "cuecards"     && <CueCardsSoon />}
-          </motion.div>
-        </AnimatePresence>
+        {centered ? (
+          <AnimatePresence custom={dir} mode="wait" initial={false}>
+            <motion.div key={sheet.mode} custom={dir}
+              initial={{ x: dir > 0 ? 64 : -64, opacity: 0 }}
+              animate={{ x: 0, opacity: 1 }}
+              exit={{ x: dir > 0 ? -64 : 64, opacity: 0 }}
+              transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+              className="absolute inset-0">
+              {sheet.mode === "cells"        && <VirtualGrid  cells={sheet.cells} onChange={cells => updateSheet({ cells })} />}
+              {sheet.mode === "sheet"        && <SheetPageSoon />}
+              {sheet.mode === "presentation" && <SlidesBody   slides={sheet.slides} onChange={slides => updateSheet({ slides })} />}
+              {sheet.mode === "draw"         && <DrawingBody  sheetId={sheet.id} value={sheet.drawing} onChange={drawing => updateSheet({ drawing })} />}
+              {sheet.mode === "cuecards"     && <CueCardsSoon />}
+            </motion.div>
+          </AnimatePresence>
+        ) : (
+          <SheetPreview />
+        )}
       </div>
     </div>
   );
