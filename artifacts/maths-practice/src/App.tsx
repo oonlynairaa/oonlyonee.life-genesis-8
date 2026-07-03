@@ -21,6 +21,7 @@ import { TimeCapsule } from "@/components/TimeCapsule";
 import { CursorDot } from "@/components/CursorDot";
 import { getClockSettings, setClockSettings, type ClockSettings } from "@/lib/clockSettings";
 import { getExplainMode, setExplainMode, onExplainModeChange } from "@/lib/explainMode";
+import { getScrollFeel, setScrollFeel, SCROLL_FEELS, type ScrollFeel } from "@/lib/scrollFeel";
 import { RSVP } from "@/components/RSVP";
 
 // ─── Module Registry ──────────────────────────────────────────────────────────
@@ -450,6 +451,10 @@ function SettingsPanel({
   const [explain, setExplain] = useState(getExplainMode);
   const pickExplain = (v: "rsvp" | "text") => { setExplain(v); setExplainMode(v); };
 
+  // Navigation → Scrolling → Feel — the named momentum profile (Version One = coin flick)
+  const [scrollFeel, setScrollFeelState] = useState(getScrollFeel);
+  const pickScrollFeel = (v: string) => { setScrollFeelState(v as ScrollFeel); setScrollFeel(v as ScrollFeel); };
+
   // Task List — the time of day a "daily" list clears its checks (module reads this).
   const [tasksResetTime, setTasksResetTime] = useState(() => localStorage.getItem("petra-tasks-reset-time") || "00:00");
   const updateTasksResetTime = (v: string) => {
@@ -553,9 +558,15 @@ function SettingsPanel({
         <ToggleRow label="Expand" hint="Widen the main card horizontally" checked={cardExpanded} onToggle={() => setCardExpanded(!cardExpanded)} />
         <div className="border-t border-border/40 my-1" />
 
-        {/* Nav position */}
+        {/* Navigation — position + scrolling feel */}
         <CapsuleSetting id="nav-position" label="Nav position" value={navPosition} onSelect={v => setNavPosition(v as NavPosition)}
           options={[{ value: "bottom", label: "Bottom" }, { value: "top", label: "Top" }, { value: "left", label: "Left" }, { value: "right", label: "Right" }]} />
+
+        {/* Scrolling — Feel: the named momentum profile (Version One = coin flick) */}
+        <CapsuleSetting id="scroll-feel" label="Scroll feel"
+          hint={SCROLL_FEELS.find(f => f.value === scrollFeel)?.hint}
+          value={scrollFeel} onSelect={pickScrollFeel}
+          options={SCROLL_FEELS.map(f => ({ value: f.value, label: f.label }))} />
 
         <div className="border-t border-border/40 my-1" />
 
@@ -565,16 +576,17 @@ function SettingsPanel({
           <>
             <ToggleRow label="Normal visuals" hint="Run the normal-mode presentation while the dev tools stay open"
               checked={normalVisuals} onToggle={toggleNormalVisuals} />
-            {/* Navigation Response Steepness — steepness of the momentum INPUT-response curve */}
-            <div className={`flex flex-col gap-1.5 py-2.5 px-3 rounded-lg opacity-70 hover:opacity-100 transition-opacity ${enabled ? glowClass : ""}`}>
+            {/* Navigation Response Steepness — FROZEN for now; the Version One scroll feel is
+                deterministic and does not read this. Shown greyed so it stays discoverable. */}
+            <div className="flex flex-col gap-1.5 py-2.5 px-3 rounded-lg opacity-40 pointer-events-none select-none">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold font-mono text-muted-foreground">Navigation Response Steepness</span>
-                <span className="text-[10px] font-mono tabular-nums text-primary">{navSteep.toFixed(2)}×</span>
+                <span className="text-[9px] font-mono uppercase tracking-wider text-muted-foreground/70 border border-white/10 rounded px-1.5 py-0.5">Frozen</span>
               </div>
-              <span className="text-[10px] text-muted-foreground/50">Higher = more aggressive first response, less delay, more tactile. Lower = smoother momentum.</span>
+              <span className="text-[10px] text-muted-foreground/50">Frozen — the Version One scroll feel is deterministic and does not use this.</span>
               <input type="range" min={NAV_STEEP_MIN} max={NAV_STEEP_MAX} step={0.05} value={navSteep}
-                onChange={e => changeNavSteep(parseFloat(e.target.value))}
-                className="w-full accent-primary cursor-pointer" />
+                onChange={e => changeNavSteep(parseFloat(e.target.value))} disabled readOnly aria-disabled="true" tabIndex={-1}
+                className="w-full accent-muted-foreground cursor-not-allowed" />
             </div>
             {/* Capsule collapse selection — pick which multi-option capsules auto-collapse */}
             <ToggleRow label="Capsule collapse selection"
@@ -1148,41 +1160,50 @@ function NavCapsule({
     if (!el) return;
     const clampP = (p: number) => Math.max(0, Math.min(modsRef.current.length - 1, p));
     const stepTo = (idx: number) => { const id = modsRef.current[idx]; if (id && id !== activeIdRef.current) setActiveIdRef.current(id); };
-    // ── Two-stage momentum — a precision mechanical selector on a smooth rail ──────────────────
-    // targetIdx = the COMMITTED module (the authoritative selectedModuleIndex when settled); scrollPos
-    // = the visual position; activeId = round(scrollPos) so the nav highlight and card share ONE truth.
-    //   Stage 1 (idle):  the first notch COMMITS exactly one module instantly.
-    //   Stage 2 (within the momentum window): a further notch may EXTEND the committed target, but only
-    //   GENTLY and tightly-capped — a light or normal scroll commits ~1 module (0 bonus), and only a
-    //   genuinely fast flick adds at most BONUS_MAX extra. The selector no longer flies far after release;
-    //   it settles quickly, close to the previous 1-notch-1-module feel. The first notch is both the
-    //   committed step AND impulse #1 — momentum continues from the already-advanced index, never at 0.
-    // scrollPos races to the target (full speed from frame one, decelerates only on arrival, and can
-    // NEVER overshoot), so it always lands exactly on a module — the card glide below is UNCHANGED; only
-    // how far the TARGET is set ahead per burst shrank. Steepness is live-tunable (navSteepRef).
-    const WINDOW = 120;        // ms — a notch within this of the previous feeds momentum (Stage 2)
+    // ── Navigation scrolling — "Version One" (coin flick) ─────────────────────────────────────
+    // targetIdx = the COMMITTED module the glide is settling ON; scrollPos = the visual float position;
+    // activeId = round(scrollPos) so the nav highlight and the card share ONE truth.
+    // FEEL — a coin flicked flat across a smooth table. A single notch commits exactly one module.
+    // Scrolling MORE than one module (a quick flick of several notches) engages momentum that carries
+    // the target FURTHER the faster you scroll; the glide then DECELERATES — gently, gradually and
+    // deterministically — to rest on a module. The motion only ever slows down (it never speeds up
+    // mid-glide), it begins settling the INSTANT scrolling stops, and it always lands exactly on a
+    // module: no rollback, no stopping between modules, no overshoot.
+    //   Deceleration model: speed ∝ √(distance-to-target) → CONSTANT deceleration, the physics of a
+    //   coin coming to rest under friction. Speed is greatest the moment the flick lands (set by how
+    //   far the flick projected the target) and eases down to zero in finite time. Fully deterministic:
+    //   no ease-out spring, no timing spring. Navigation Response Steepness is FROZEN — it does not
+    //   affect this profile. (This is Version One; Settings → Navigation → Scroll feel.)
+    const WINDOW = 120;        // ms — beyond this gap a wheel event counts as a fresh, decisive notch
     const NOTCH = 100;         // px of accumulated high-res delta = one notch
     const MIN_PX = 26;         // a wheel event >= this is a decisive notch → registers immediately
-    const BONUS_MAX = 2;       // the most extra modules one FAST flick can add (was 7 — retuned for a controlled, non-slippery settle)
-    const steepNow = () => Math.max(0.25, Math.min(2.2, navSteepRef.current || 1));
+    const DECEL = 8;           // deceleration strength — higher = shorter, firmer slide (≈2·√dist/DECEL s to settle)
+    const MOM_MAX = 3;         // most extra modules a fast flick projects the target ahead (momentum)
+    const MOM_TAU = 80;        // momentum onset — higher = must flick faster before it carries further
+    // Modules committed in the CURRENT continuous gesture. The first module of a gesture is always an
+    // exact +1 (no momentum); momentum only engages once the gesture has moved MORE than one module — so a
+    // single notch from rest is exactly one module no matter how soon it follows a previous gesture. Resets
+    // the instant the glide settles, so a scroll from rest always begins a fresh, single-step gesture.
+    let gestureSteps = 0;
     const loop = (now: number) => {
       const dt = Math.min(0.03, (now - momLastT.current) / 1000); momLastT.current = now;
-      const steep = steepNow();
-      const VMAX = 11 + 13 * steep;      // top glide speed (modules/s)
-      const K    = 15 + 20 * steep;      // approach gain — higher = snappier, less perceived ease
       const tgt = targetIdx.current;
       const dist = tgt - scrollPos.current;
-      if (Math.abs(dist) < 0.004) {      // arrived → snap exactly onto the module
+      const adist = Math.abs(dist);
+      if (adist < 0.006) {               // arrived → snap exactly onto the module
         scrollPos.current = tgt;
         trackXCtl.current.set(-tgt * SRef.current);
         stepTo(tgt);
         const landed = modsRef.current[tgt]; if (landed) onLandRef.current(landed);   // log the visit ONLY on landing
         momRaf.current = 0; momActiveRef.current = false;
+        gestureSteps = 0;                // settled → the next scroll starts a fresh single-step gesture
         return;
       }
-      const speed = Math.min(VMAX, Math.max(2.4, K * Math.abs(dist)));   // full speed from the start, eases only on arrival
+      // speed ∝ √distance → constant deceleration (a coin coming to rest). Never accelerates: speed is
+      // largest when the flick is fresh (distance largest) and only decreases as the glide settles.
+      const speed = DECEL * Math.sqrt(adist);                           // modules/sec
       let step = Math.sign(dist) * speed * dt;
-      if (Math.abs(step) >= Math.abs(dist)) step = dist;                 // NEVER overshoot past the module
+      if (Math.abs(step) >= adist) step = dist;                         // NEVER overshoot past the module
       scrollPos.current += step;
       trackXCtl.current.set(-scrollPos.current * SRef.current);
       stepTo(clampP(Math.round(scrollPos.current)));                    // activeId = nearest module, live
@@ -1192,20 +1213,25 @@ function NavCapsule({
       if (momRaf.current === 0) { momActiveRef.current = true; momLastT.current = performance.now(); momRaf.current = requestAnimationFrame(loop); }
     };
     // ONE notch → move / reduce / cancel / reverse — a notch can never disappear
-    const commitStep = (dir: number, momentum: boolean, gap: number) => {
+    const commitStep = (dir: number, gap: number) => {
       const near = clampP(Math.round(scrollPos.current));
       const heading = Math.sign(targetIdx.current - scrollPos.current);
       if (heading !== 0 && dir !== heading) {
-        // opposite while gliding → first CANCEL the fling (land the nearest module), then step onward
-        targetIdx.current = (targetIdx.current !== near) ? near : clampP(near + dir);
-      } else if (!momentum) {
-        targetIdx.current = clampP(near + dir);                         // STAGE 1 — instant, exactly one
+        // opposite while gliding → a reversal is a fresh intent: CANCEL the fling (land the nearest
+        // module) or, if already there, step one the new way — and momentum restarts from one.
+        if (targetIdx.current !== near) { targetIdx.current = near; gestureSteps = 0; }
+        else { targetIdx.current = clampP(near + dir); gestureSteps = 1; }
+      } else if (gestureSteps === 0) {
+        targetIdx.current = clampP(near + dir);                         // FIRST module of the gesture — exactly one
+        gestureSteps = 1;
       } else {
+        // momentum — the gesture has already moved ≥1 module, so a further notch projects the target
+        // FURTHER the faster you scroll (deterministically); the √-decel glide carries it there, slowing
+        // the whole way. Slow/normal scrolls add ~0 extra; only a genuinely fast flick reaches +MOM_MAX.
         const rate = 1000 / Math.max(8, gap);                          // notches/sec
-        // Gentle, tightly-capped: the /90 curve keeps bonus at 0 for light/normal scrolls (gap ≳ 45ms)
-        // and only reaches +1..+2 for genuinely fast flicks — so releasing never sends the selector flying.
-        const bonus = Math.round(BONUS_MAX * (1 - Math.exp(-steepNow() * rate / 90)));   // saturating, low-gain
-        targetIdx.current = clampP(targetIdx.current + dir * (1 + bonus));   // STAGE 2 — extend the committed target
+        const extra = Math.round(MOM_MAX * (1 - Math.exp(-rate / MOM_TAU)));
+        targetIdx.current = clampP(targetIdx.current + dir * (1 + extra));
+        gestureSteps += 1;
       }
       start();
     };
@@ -1232,6 +1258,7 @@ function NavCapsule({
       if (momRaf.current === 0) {                                       // idle → re-lock the float truth to the committed module
         const i = modsRef.current.indexOf(activeIdRef.current);
         if (i >= 0) { scrollPos.current = i; targetIdx.current = i; }
+        gestureSteps = 0;                                              // a scroll from rest begins a fresh gesture
       }
       if (wheelAccum.current !== 0 && Math.sign(px) !== Math.sign(wheelAccum.current)) wheelAccum.current = 0;  // reverse → drop stale opposite remainder
       // ALWAYS accumulate first so sub-notch progress is never discarded. A decisive/isolated event
@@ -1245,8 +1272,10 @@ function NavCapsule({
       }
       if (count === 0) return;
       wheelAccum.current -= Math.sign(wheelAccum.current) * Math.min(count * NOTCH, Math.abs(wheelAccum.current));  // consume, KEEP the remainder
-      const momentum = gap < WINDOW;                                    // within the window → Stage 2
-      for (let k = 0; k < count; k++) commitStep(dir, momentum || k > 0, gap);
+      // Each notch is committed in order; commitStep decides momentum from how many modules the CURRENT
+      // gesture has already moved — first = exact +1, further notches project ahead — so a single notch
+      // from rest is always exactly one module, however soon it follows a previous gesture.
+      for (let k = 0; k < count; k++) commitStep(dir, gap);
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => { el.removeEventListener("wheel", onWheel); cancelAnimationFrame(momRaf.current); momRaf.current = 0; momActiveRef.current = false; wheelAccum.current = 0; };
