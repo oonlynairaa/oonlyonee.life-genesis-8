@@ -201,6 +201,18 @@
   body {
     @apply font-sans antialiased bg-background text-foreground;
   }
+  /* Text selection — one faint, consistent primary-purple wash everywhere (never the
+     browser's default blue), so a selection reads as a soft pill of the app's own colour. */
+  ::selection {
+    background-color: hsl(260 100% 65% / 0.30);
+    color: inherit;
+    text-shadow: none;
+  }
+  ::-moz-selection {
+    background-color: hsl(260 100% 65% / 0.30);
+    color: inherit;
+    text-shadow: none;
+  }
   p, h1, h2, h3, h4, h5, h6, span, li, label, blockquote {
     font-family: var(--font-sans);
   }

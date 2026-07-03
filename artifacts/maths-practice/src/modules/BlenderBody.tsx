@@ -1,16 +1,12 @@
 // ─── Blender Body ─────────────────────────────────────────────────────────────
-// Loads the Blender-authored master anatomical asset (.glb) and renders it as
-// the OonlyOnee hollow wireframe on the dark card. Direct object manipulation —
-// you grab the body and turn it — with FOUR selectable camera modes:
-//   • Orbit (default) — free 360° spin, vertical tilt clamped to ±90° (a 180°
-//     top↔bottom boundary; never flips past the poles)
-//   • Free  — full arcball tumble, no limits (grab any point, any axis)
-//   • Turn  — turntable: horizontal spin only, always upright/level
-//   • Level — bounded orbit that eases back to eye-level when released
-// All modes share the same release momentum (vel *= 0.975/frame — a long glide),
-// a slow idle turntable tour + bob, an easeOutQuart settle-to-front on engage,
-// wheel/pinch zoom, and a muscle → frame-that-region glide. The model lives in a
-// holder pivot centred on its own mass-centre so it rotates in place.
+// A stationary anatomical exhibit observed by a true ORBIT CAMERA. The model
+// NEVER moves — every interaction moves only the camera, which orbits a soft,
+// dynamic pivot (a "pivot volume" that migrates to whatever region you inspect).
+// Premium DCC/CAD feel: unlimited yaw, pitch clamped so it can never flip, weighty
+// momentum/inertia on release, dolly zoom (moving through world space at a constant
+// focal length — never an FOV change). Selecting a muscle smoothly relocates the
+// pivot + dollies in while PRESERVING the current viewing angle. Four camera modes
+// tweak the constraints (Orbit default · Free · Turn · Level).
 // Full floating-capsule chrome (sex/category, camera-mode selector, muscle rail,
 // Labels, workout builder → Task List, view controls + live heading, info, cue).
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -27,9 +23,6 @@ const MODELS: Record<"male" | "female", string> = { male: "body_male.glb", femal
 const url = (f: string) => `${import.meta.env.BASE_URL}models/${f}`;
 
 // ── Dev Mode: tessellation REFINEMENT system ─────────────────────────────────
-// Rather than asking which family, selecting a family emits its 5 strongest
-// premium directions as live-comparable candidate meshes. Progressive narrowing:
-// pick the closest, then it becomes the base for the next refinement round.
 type TessDir = { id: string; label: string; blurb: string };
 const TESS_FAMILIES: { family: string; dirs: TessDir[] }[] = [
   {
@@ -50,16 +43,12 @@ type CategoryId = (typeof CATEGORIES)[number]["id"];
 
 type CamMode = "bounded" | "arcball" | "turntable" | "autolevel";
 const CAM_MODES: { id: CamMode; label: string; title: string }[] = [
-  { id: "bounded",   label: "Orbit", title: "Bounded orbit — spin around; tilt up/down within a 180° top↔bottom boundary" },
-  { id: "arcball",   label: "Free",  title: "Free arcball — grab any point and tumble in any direction, no limits" },
-  { id: "turntable", label: "Turn",  title: "Turntable — horizontal spin only; the body stays upright and level" },
-  { id: "autolevel", label: "Level", title: "Auto-level orbit — bounded, but eases back to eye-level when you let go" },
+  { id: "bounded",   label: "Orbit", title: "Orbit — the camera circles the exhibit; unlimited yaw, tilt clamped so it never flips" },
+  { id: "arcball",   label: "Free",  title: "Free orbit — the widest tilt range, still clamped away from the poles" },
+  { id: "turntable", label: "Turn",  title: "Turntable — the camera circles horizontally only, staying level" },
+  { id: "autolevel", label: "Level", title: "Auto-level orbit — tilt eases back to eye-level when you let go" },
 ];
 
-// three-letter shorthand so every icon'd rail capsule is the SAME width (the
-// icon already carries the meaning; the full name still shows on hover). Each
-// abbreviation sits in a fixed-width centred slot so the capsules line up
-// regardless of the (proportional) glyph widths.
 const ABBR: Record<MuscleId, string> = {
   neck: "NEC", shoulders: "SHO", chest: "CHE", back: "BAC", abs: "ABS",
   obliques: "OBL", biceps: "BIC", triceps: "TRI", forearms: "FOR",
@@ -67,71 +56,51 @@ const ABBR: Record<MuscleId, string> = {
 };
 
 // legacy SVG head/feet band (viewBox units) → a muscle's label anchor maps to a
-// height fraction of the model so selecting one presents that body region
+// height fraction of the model so selecting one migrates the pivot to that region
 const LY_TOP = 130, LY_BOT = 866;
 
 // motion constants
 const TAU = Math.PI * 2;
-const IDLE_SPEED = TAU / 14;    // rad/s — one vertical tour every ~14s
-const BOB_HZ = 0.18;            // idle bob cycles/s
-const DECAY = 0.975;            // per-frame spin decay — higher = slower, smoother glide
-const MOM_STOP = 0.0004;        // rad/frame — momentum cutoff
-const ROT_SPEED = 0.011;        // rad/px of drag (~0.63°/px)
-const VEL_CAPTURE = 0.55;       // release momentum = last frame's angle * this
-const NUDGE = 0.085;            // spin-button impulse (~quarter turn), rad/frame
-const EDGE_ANGLE = 18;          // ° — EdgesGeometry threshold: draw only crease / panel-boundary edges, hide flat-panel triangulation
-const MAX_PITCH = Math.PI / 2;  // ±90° → a 180° vertical range (top ↔ bottom); never flips over
+const IDLE_SPEED = TAU / 26;    // rad/s — a slow museum orbit while previewing
+const DECAY = 0.94;             // per-frame (60fps) momentum decay
+const MOM_STOP = 0.00025;       // rad/frame — momentum cutoff
+const ROT_SPEED = 0.009;        // rad/px of drag (camera orbit)
+const VEL_CAPTURE = 0.6;        // release momentum = last frame's angle * this
+const NUDGE = 0.09;             // spin-button impulse (rad/frame)
+const PIVOT_RATE = 6.5;         // how fast the soft pivot migrates (1/s) — smooth, never a jump
+const ZOOM_RATE = 14;           // dolly smoothing (1/s)
 const AUTOLEVEL_K = 0.06;       // auto-level ease toward eye-level per frame
-const Y_AXIS = new THREE.Vector3(0, 1, 0);
-const X_AXIS = new THREE.Vector3(1, 0, 0);
-const FRONT_YAW = Math.PI;      // the écorché .glb faces the fixed +Z camera after a π yaw
+const PITCH_MAX = 1.45;         // ~83° — clamp so the orbit never flips over the pole (no gimbal lock)
+const PITCH_MAX_FREE = 1.54;    // ~88° for the "Free" mode
+const FRONT_YAW = Math.PI;      // the écorché faces −Z at identity; the exhibit is baked +Z so yaw 0 = front
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
-const clampPitch = (p: number) => Math.max(-MAX_PITCH, Math.min(MAX_PITCH, p));
+const pitchLimit = (mode: CamMode) => (mode === "arcball" ? PITCH_MAX_FREE : PITCH_MAX);
+const clampPitch = (p: number, mode: CamMode) => { const m = pitchLimit(mode); return Math.max(-m, Math.min(m, p)); };
+const nearestFront = (yaw: number) => Math.round(yaw / TAU) * TAU;   // closest camera-front azimuth
 
 type Base = { h: number; radius0: number };
-type Glide = { q0: THREE.Quaternion; q1: THREE.Quaternion; r0: number; r1: number; f0: number; f1: number; bob0: number; spin: number; t0: number; dur: number };
+type Home = { yaw: number; pitch: number; radius: number; pivot: THREE.Vector3 };
+type Glide = { yaw0: number; yaw1: number; pitch0: number; pitch1: number; t0: number; dur: number };
 type SceneState = {
   renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera;
-  holder: THREE.Group | null;   // rotated pivot (centred on the body's mass-centre)
-  model: THREE.Group | null;    // loaded gltf scene (kept for material swap / disposal)
+  model: THREE.Group | null;    // the FIXED anatomical exhibit — never moved by the user
   raf: number; run: boolean;
   base: Base | null;
-  radius: number; focusY: number; bob: number;          // camera distance + look-target height + idle bob
-  mode: CamMode;
-  yaw: number; pitch: number; yawVel: number; pitchVel: number;   // decomposed orbit (bounded/turntable/autolevel)
-  momAxis: THREE.Vector3; momAngle: number;              // free-arcball release momentum (axis + rad/frame)
-  idle: boolean; dragging: boolean;
-  glide: Glide | null;
-  labels: boolean;
+  pivot: THREE.Vector3; pivotTarget: THREE.Vector3;   // soft dynamic orbit centre (migrates smoothly)
+  yaw: number; pitch: number; yawVel: number; pitchVel: number;   // CAMERA orbit angles + momentum
+  radius: number; radiusTarget: number;               // camera distance from the pivot (dolly)
+  home: Home;                                          // default composition (centre of mass, front)
+  mode: CamMode; idle: boolean; dragging: boolean;
+  glide: Glide | null; labels: boolean;
 };
 
-const clampR = (v: number, base: Base | null) => { const mn = base ? base.h * 0.45 : 0.5, mx = base ? base.h * 3.5 : 20; return Math.max(mn, Math.min(mx, v)); };
-const FRONT_Q = new THREE.Quaternion().setFromAxisAngle(Y_AXIS, FRONT_YAW);   // "facing the camera" orientation
+const clampR = (v: number, base: Base | null) => { const mn = base ? base.h * 0.28 : 0.5, mx = base ? base.h * 3.5 : 20; return Math.max(mn, Math.min(mx, v)); };
 
-// shared scratch for the decomposed-orbit compose (single-threaded, non-nesting)
-const _qy = new THREE.Quaternion(), _qx = new THREE.Quaternion(), _re = new THREE.Euler(), _rq = new THREE.Quaternion();
-function applyYawPitch(st: SceneState) {
-  if (!st.holder) return;
-  _qy.setFromAxisAngle(Y_AXIS, FRONT_YAW + st.yaw);   // spin about world-up
-  _qx.setFromAxisAngle(X_AXIS, st.pitch);             // then tilt about screen-horizontal
-  st.holder.quaternion.copy(_qx).multiply(_qy);
-}
-function syncYawPitchFromQuat(st: SceneState) {        // switching INTO a decomposed mode — read back the current pose
-  if (!st.holder) { st.yaw = 0; st.pitch = 0; return; }
-  _rq.copy(FRONT_Q).invert().premultiply(st.holder.quaternion);
-  _re.setFromQuaternion(_rq, "YXZ");
-  st.yaw = _re.y; st.pitch = clampPitch(_re.x); st.yawVel = 0; st.pitchVel = 0;
-  applyYawPitch(st);                                   // conform (removes any roll / clamps pitch)
-}
-
-function glideTo(st: SceneState, q1: THREE.Quaternion, r1: number, f1: number, dur: number, spin = 0) {
-  st.glide = {
-    q0: st.holder ? st.holder.quaternion.clone() : new THREE.Quaternion(),
-    q1: q1.clone(), r0: st.radius, r1, f0: st.focusY, f1, bob0: st.bob, spin,
-    t0: performance.now(), dur,
-  };
-  st.idle = false; st.momAngle = 0; st.yawVel = 0; st.pitchVel = 0;
+// recenter / engage → ease the camera angles to a target (pivot + radius migrate on their own)
+function glideCam(st: SceneState, yaw1: number, pitch1: number, dur: number) {
+  st.glide = { yaw0: st.yaw, yaw1, pitch0: st.pitch, pitch1, t0: performance.now(), dur };
+  st.idle = false; st.yawVel = 0; st.pitchVel = 0;
 }
 
 export function BlenderBody() {
@@ -154,7 +123,7 @@ export function BlenderBody() {
   const [sentMsg, setSentMsg] = useState<string | null>(null);
   const [devMode, setDevModeState] = useState(getDevMode);
   useEffect(() => onDevModeChange(setDevModeState), []);
-  const [variant, setVariant] = useState<string>("base");   // "base" | a TessDir id (dev tessellation preview)
+  const [variant, setVariant] = useState<string>("base");
 
   const centered = useCardCentered();
   const engaged = useCardEngaged();
@@ -162,7 +131,7 @@ export function BlenderBody() {
   const muted = !engaged;
   const chrome = engaged ? "" : "pointer-events-none";
 
-  // ── set up renderer / scene / camera + the loop (once) ───────────────────────
+  // ── set up renderer / scene / orbit camera + the loop (once) ─────────────────
   useEffect(() => {
     const mount = mountRef.current;
     if (!mount) return;
@@ -175,14 +144,14 @@ export function BlenderBody() {
     dom.style.touchAction = "none"; dom.style.cursor = "grab";
 
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(35, 1, 0.01, 100);
+    const camera = new THREE.PerspectiveCamera(35, 1, 0.01, 100);   // FIXED focal length — zoom is dolly, never FOV
 
     const st: SceneState = {
-      renderer, scene, camera, holder: null, model: null, raf: 0, run: true,
-      base: null, radius: 3, focusY: 0, bob: 0,
-      mode: "bounded", yaw: 0, pitch: 0, yawVel: 0, pitchVel: 0,
-      momAxis: new THREE.Vector3(0, 1, 0), momAngle: 0,
-      idle: true, dragging: false, glide: null, labels: false,
+      renderer, scene, camera, model: null, raf: 0, run: true, base: null,
+      pivot: new THREE.Vector3(), pivotTarget: new THREE.Vector3(),
+      yaw: 0, pitch: 0.06, yawVel: 0, pitchVel: 0, radius: 3, radiusTarget: 3,
+      home: { yaw: 0, pitch: 0.06, radius: 3, pivot: new THREE.Vector3() },
+      mode: "bounded", idle: true, dragging: false, glide: null, labels: false,
     };
     three.current = st;
 
@@ -194,22 +163,25 @@ export function BlenderBody() {
     resize();
     const ro = new ResizeObserver(resize); ro.observe(mount);
 
+    // camera orbits the pivot on a sphere: unlimited yaw, clamped pitch (never flips)
     const compose = () => {
-      const fy = st.focusY + st.bob;                 // camera looks here; the model rotates in place
-      camera.position.set(0, fy, st.radius);
+      const cosP = Math.cos(st.pitch), sinP = Math.sin(st.pitch), p = st.pivot;
+      camera.position.set(
+        p.x + st.radius * cosP * Math.sin(st.yaw),
+        p.y + st.radius * sinP,
+        p.z + st.radius * cosP * Math.cos(st.yaw),
+      );
       camera.up.set(0, 1, 0);
-      camera.lookAt(0, fy, 0);
+      camera.lookAt(p.x, p.y, p.z);
     };
 
-    // ── input — arcball (free) or decomposed yaw/pitch (orbit/turn/level) ─────
-    const dQuat = new THREE.Quaternion();
-    const axis = new THREE.Vector3();
+    // ── input — the camera orbits; the model never moves ─────────────────────
     const ptrs = new Map<number, [number, number]>();
     let last: { x: number; y: number } | null = null;
     let pinchD: number | null = null;
     let lastTap = 0;
 
-    const doReset = () => { setSelected(null); setHovered(null); glideTo(st, FRONT_Q, st.base ? st.base.radius0 : st.radius, 0, 700); };
+    const doReset = () => { setSelected(null); setHovered(null); if (st.base) { st.pivotTarget.copy(st.home.pivot); st.radiusTarget = st.home.radius; glideCam(st, nearestFront(st.yaw), st.home.pitch, 700); } };
 
     const onDown = (e: PointerEvent) => {
       ptrs.set(e.pointerId, [e.clientX, e.clientY]);
@@ -217,7 +189,7 @@ export function BlenderBody() {
       if (ptrs.size === 1 && now - lastTap < 280) { lastTap = now; doReset(); return; }   // double-tap → recenter
       lastTap = now;
       try { dom.setPointerCapture(e.pointerId); } catch { /* gone */ }
-      st.glide = null; st.idle = false; st.momAngle = 0; st.yawVel = 0; st.pitchVel = 0; st.bob = 0;   // grab a moving body
+      st.glide = null; st.idle = false; st.yawVel = 0; st.pitchVel = 0;   // grab an in-flight camera
       if (ptrs.size === 2) {
         const [a, b] = [...ptrs.values()]; pinchD = Math.hypot(a[0] - b[0], a[1] - b[1]); last = null; st.dragging = true;
       } else {
@@ -227,30 +199,20 @@ export function BlenderBody() {
     const onMove = (e: PointerEvent) => {
       if (!ptrs.has(e.pointerId)) return;
       ptrs.set(e.pointerId, [e.clientX, e.clientY]);
-      if (ptrs.size >= 2 && pinchD) {                              // pinch → zoom
+      if (ptrs.size >= 2 && pinchD) {                              // pinch → dolly
         const [a, b] = [...ptrs.values()]; const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
-        if (d > 0) { st.radius = clampR(st.radius * (pinchD / d), st.base); pinchD = d; }
+        if (d > 0) { st.radiusTarget = clampR(st.radiusTarget * (pinchD / d), st.base); pinchD = d; }
         return;
       }
-      if (!last || !st.holder) return;
+      if (!last || !st.model) return;
       const dx = e.clientX - last.x, dy = e.clientY - last.y; last = { x: e.clientX, y: e.clientY };
-      if (st.mode === "arcball") {
-        const angle = Math.hypot(dx, dy) * ROT_SPEED;
-        if (angle > 1e-6) {
-          axis.set(dy, dx, 0).normalize();                        // screen-perpendicular → grabbed point follows cursor
-          dQuat.setFromAxisAngle(axis, angle);
-          st.holder.quaternion.premultiply(dQuat);
-          st.momAxis.copy(axis); st.momAngle = angle * VEL_CAPTURE;
-        }
-      } else {
-        const dyaw = dx * ROT_SPEED;
-        st.yaw += dyaw; st.yawVel = dyaw * VEL_CAPTURE;            // spin about vertical
-        if (st.mode !== "turntable") {                            // orbit/level tilt within ±90°
-          const np = clampPitch(st.pitch + dy * ROT_SPEED);
-          st.pitchVel = (np - st.pitch) * VEL_CAPTURE;
-          st.pitch = np;
-        }
-        applyYawPitch(st);
+      st.glide = null;
+      const dyaw = -dx * ROT_SPEED;                                // drag right → the exhibit's near face swings right (camera orbits)
+      st.yaw += dyaw; st.yawVel = dyaw * VEL_CAPTURE;
+      if (st.mode !== "turntable") {                              // tilt (clamped) — Turn locks it
+        const np = clampPitch(st.pitch - dy * ROT_SPEED, st.mode);
+        st.pitchVel = (np - st.pitch) * VEL_CAPTURE;
+        st.pitch = np;
       }
     };
     const onUp = (e: PointerEvent) => {
@@ -260,8 +222,7 @@ export function BlenderBody() {
     };
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      st.glide = null;
-      st.radius = clampR(st.radius * Math.exp(e.deltaY * 0.0012), st.base);
+      st.radiusTarget = clampR(st.radiusTarget * Math.exp(e.deltaY * 0.0012), st.base);   // dolly toward/away from the pivot
     };
     dom.addEventListener("pointerdown", onDown);
     dom.addEventListener("pointermove", onMove);
@@ -269,17 +230,17 @@ export function BlenderBody() {
     dom.addEventListener("pointercancel", onUp);
     dom.addEventListener("wheel", onWheel, { passive: false });
 
-    // ── labels projection (anchors ride the body as it tumbles) ──────────────
+    // ── labels project fixed world points on the stationary model ────────────
     const projV = new THREE.Vector3();
     const updateLabels = () => {
-      const b = st.base, holder = st.holder; if (!b || !holder) return;
+      const b = st.base; if (!b) return;
       const w = mount.clientWidth, h = mount.clientHeight;
       for (const m of MUSCLES) {
         const el = labelRefs.current[m.id];
         if (!el) continue;
         if (m.ly == null) { el.style.display = "none"; continue; }
         const t = clamp01((m.ly - LY_TOP) / (LY_BOT - LY_TOP));
-        projV.set(0, b.h * (0.5 - t), 0).applyQuaternion(holder.quaternion).project(camera);   // point on the spine, rotated
+        projV.set(0, b.h * (0.5 - t), 0).project(camera);          // a fixed point on the model's spine
         if (projV.z > 1) { el.style.display = "none"; continue; }
         el.style.display = "";
         el.style.transform = `translate(${((projV.x * 0.5 + 0.5) * w).toFixed(1)}px, ${((-projV.y * 0.5 + 0.5) * h).toFixed(1)}px)`;
@@ -287,58 +248,35 @@ export function BlenderBody() {
     };
 
     // ── the loop ─────────────────────────────────────────────────────────────
-    const relQ = new THREE.Quaternion(), euler = new THREE.Euler();
-    const stepQ = new THREE.Quaternion();
-    let last2 = performance.now(), phase = 0;
+    let last2 = performance.now();
     const loop = () => {
       st.raf = requestAnimationFrame(loop);
       const now = performance.now();
-      if (!st.run) { last2 = now; return; }                        // parked → paused
+      if (!st.run) { last2 = now; return; }
       const dt = Math.min(0.05, (now - last2) / 1000); last2 = now;
-      const holder = st.holder;
-      const bobAmp = st.base ? st.base.h * 0.008 : 0.014;
-      if (holder) {
-        if (st.glide) {                                            // settle / focus / recenter flourish
-          const g = st.glide;
-          const t = Math.min(1, (now - g.t0) / g.dur), e = 1 - (1 - t) ** 4;   // easeOutQuart
-          holder.quaternion.copy(g.q0).slerp(g.q1, e);
-          if (g.spin) holder.quaternion.premultiply(stepQ.setFromAxisAngle(Y_AXIS, g.spin * TAU * e));   // flourish turns unwind onto the target
-          st.radius = g.r0 + (g.r1 - g.r0) * e;
-          st.focusY = g.f0 + (g.f1 - g.f0) * e;
-          st.bob = g.bob0 * (1 - e);
-          if (t >= 1) { st.glide = null; st.yaw = 0; st.pitch = 0; st.yawVel = 0; st.pitchVel = 0; }   // landed at the front
-        } else if (st.idle) {                                      // preview tour + bob
-          if (st.mode === "arcball") holder.quaternion.premultiply(stepQ.setFromAxisAngle(Y_AXIS, IDLE_SPEED * dt));
-          else { st.yaw += IDLE_SPEED * dt; applyYawPitch(st); }
-          phase += dt; st.bob = Math.sin(phase * BOB_HZ * TAU) * bobAmp;
-        } else if (!st.dragging) {                                 // release momentum glide
-          if (st.mode === "arcball") {
-            if (st.momAngle > 0) {
-              st.momAngle *= DECAY;
-              if (st.momAngle < MOM_STOP) st.momAngle = 0;
-              else holder.quaternion.premultiply(stepQ.setFromAxisAngle(st.momAxis, st.momAngle));
-            }
-          } else {
-            let moved = false;
-            if (st.yawVel || st.pitchVel) {
-              st.yawVel *= DECAY; st.pitchVel *= DECAY;
-              if (Math.abs(st.yawVel) < MOM_STOP) st.yawVel = 0;
-              if (Math.abs(st.pitchVel) < MOM_STOP) st.pitchVel = 0;
-              if (st.yawVel) { st.yaw += st.yawVel; moved = true; }
-              if (st.pitchVel) { const np = clampPitch(st.pitch + st.pitchVel); if (np === st.pitch) st.pitchVel = 0; st.pitch = np; moved = true; }
-            }
-            if (st.mode === "autolevel" && Math.abs(st.pitch) > 1e-4) { st.pitch += -st.pitch * AUTOLEVEL_K; moved = true; }   // ease home to eye-level
-            if (moved) applyYawPitch(st);
-          }
-        }
+      // the soft pivot + dolly migrate smoothly toward their targets, EVERY frame
+      st.pivot.lerp(st.pivotTarget, 1 - Math.exp(-PIVOT_RATE * dt));
+      st.radius += (st.radiusTarget - st.radius) * (1 - Math.exp(-ZOOM_RATE * dt));
+      // camera angles: recenter/engage glide · idle museum-orbit · release momentum
+      if (st.glide) {
+        const g = st.glide, t = Math.min(1, (now - g.t0) / g.dur), e = 1 - (1 - t) ** 4;   // easeOutQuart
+        st.yaw = g.yaw0 + (g.yaw1 - g.yaw0) * e;
+        st.pitch = g.pitch0 + (g.pitch1 - g.pitch0) * e;
+        if (t >= 1) { st.glide = null; st.yaw = nearestFront(st.yaw) === st.yaw ? 0 : st.yaw; }
+      } else if (st.idle) {
+        st.yaw += IDLE_SPEED * dt;
+      } else if (!st.dragging && (st.yawVel || st.pitchVel)) {
+        const f = Math.pow(DECAY, dt * 60);
+        st.yawVel *= f; st.pitchVel *= f;
+        if (Math.abs(st.yawVel) < MOM_STOP) st.yawVel = 0;
+        if (Math.abs(st.pitchVel) < MOM_STOP) st.pitchVel = 0;
+        if (st.yawVel) st.yaw += st.yawVel;
+        if (st.pitchVel) { const np = clampPitch(st.pitch + st.pitchVel, st.mode); if (np === st.pitch) st.pitchVel = 0; st.pitch = np; }
       }
+      if (st.mode === "autolevel" && !st.dragging && !st.glide && Math.abs(st.pitch) > 1e-4) st.pitch += -st.pitch * AUTOLEVEL_K;
       compose();
       renderer.render(scene, camera);
-      if (degRef.current && holder) {
-        relQ.copy(FRONT_Q).invert().premultiply(holder.quaternion);   // heading relative to front
-        euler.setFromQuaternion(relQ, "YXZ");
-        degRef.current.textContent = `${Math.round(((euler.y * 180 / Math.PI) % 360 + 360) % 360)}°`;
-      }
+      if (degRef.current) degRef.current.textContent = `${Math.round(((st.yaw * 180 / Math.PI) % 360 + 360) % 360)}°`;
       if (st.labels) updateLabels();
     };
     loop();
@@ -363,93 +301,95 @@ export function BlenderBody() {
     };
   }, []);
 
-  // ── (re)load the model when sex changes ────────────────────────────────────
+  // ── (re)load the model when sex/variant changes ────────────────────────────
   useEffect(() => {
     const st = three.current;
     if (!st) return;
     setLoading(true);
     const loader = new GLTFLoader();
     let cancelled = false;
-    const modelUrl = variant === "base" ? url(MODELS[sex]) : dirUrl(variant);   // dev tessellation preview overrides
+    const modelUrl = variant === "base" ? url(MODELS[sex]) : dirUrl(variant);
     loader.load(modelUrl, (gltf) => {
       if (cancelled) return;
-      if (st.holder) st.scene.remove(st.holder);
-      const model = gltf.scene;
-      // original tessellated wireframe — every edge of the mesh (restart the tessellation from here)
+      if (st.model) st.scene.remove(st.model);
+      const raw = gltf.scene;
       const wire = new THREE.MeshBasicMaterial({ color: 0xd6d2ff, wireframe: true, transparent: true, opacity: 0.85 });
-      model.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.material = wire; });
-      const box = new THREE.Box3().setFromObject(model);
+      raw.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.material = wire; });
+      const box = new THREE.Box3().setFromObject(raw);
       const cc = box.getCenter(new THREE.Vector3());
-      model.position.set(-cc.x, -cc.y, -cc.z);        // centre the mass on the holder's origin → rotates in place
-      const holder = new THREE.Group();
-      holder.quaternion.copy(FRONT_Q);                // start facing the camera
-      holder.add(model);
-      st.scene.add(holder);
-      st.holder = holder; st.model = model;
+      raw.position.set(-cc.x, -cc.y, -cc.z);              // centre the geometry on the exhibit's origin
+      const exhibit = new THREE.Group();
+      exhibit.rotation.y = FRONT_YAW;                     // ONE-time museum orientation (front → +Z); never touched again
+      exhibit.add(raw);
+      st.scene.add(exhibit);
+      st.model = exhibit;
       const h = box.max.y - box.min.y;
-      st.base = { h, radius0: h * 1.15 };
-      st.radius = h * 1.15; st.focusY = 0; st.bob = 0;
-      st.yaw = 0; st.pitch = 0; st.yawVel = 0; st.pitchVel = 0; st.momAngle = 0; st.glide = null;
+      const r0 = h * 1.28;
+      st.base = { h, radius0: r0 };
+      // default pivot ≈ centre of mass: lower sternum / upper abdomen, centred L-R
+      const com = new THREE.Vector3(0, h * 0.10, 0);
+      st.home = { yaw: 0, pitch: 0.06, radius: r0, pivot: com.clone() };
+      st.pivot.copy(com); st.pivotTarget.copy(com);
+      st.yaw = 0; st.pitch = 0.06; st.yawVel = 0; st.pitchVel = 0;
+      st.radius = r0; st.radiusTarget = r0; st.glide = null;
       setLoading(false);
     }, undefined, () => setLoading(false));
     return () => { cancelled = true; };
   }, [sex, variant]);
 
-  // ── engagement state machine ───────────────────────────────────────────────
-  //   parked → frozen at the front · preview → idle tour · engaged → settle+hold
+  // ── engagement: parked → still at front · preview → slow orbit · engaged → settle ──
   useEffect(() => {
     const st = three.current; if (!st) return;
     st.run = centered;
-    const front = () => {
-      if (st.holder) st.holder.quaternion.copy(FRONT_Q);
-      st.glide = null; st.momAngle = 0; st.yaw = 0; st.pitch = 0; st.yawVel = 0; st.pitchVel = 0;
-      st.focusY = 0; st.bob = 0; if (st.base) st.radius = st.base.radius0;
+    const home = () => {
+      if (!st.base) return;
+      st.glide = null; st.yawVel = 0; st.pitchVel = 0;
+      st.yaw = st.home.yaw; st.pitch = st.home.pitch; st.radius = st.home.radius; st.radiusTarget = st.home.radius;
+      st.pivot.copy(st.home.pivot); st.pivotTarget.copy(st.home.pivot);
     };
     if (!centered) {
-      st.idle = false; front();
+      st.idle = false; home();
     } else if (engaged) {
       st.idle = false;
-      if (mountedRef.current && st.holder) glideTo(st, FRONT_Q, st.base ? st.base.radius0 : st.radius, 0, 1600, 2);   // present with a 2-turn flourish
-      else front();
+      if (mountedRef.current && st.base) {
+        st.pivotTarget.copy(st.home.pivot); st.radiusTarget = st.home.radius;
+        glideCam(st, st.yaw + (((0 - st.yaw) % TAU) + TAU) % TAU + TAU, st.home.pitch, 1500);   // orbit to front with a flourish turn
+      } else home();
     } else {
-      st.idle = true; front();
+      st.idle = true; home();
     }
     mountedRef.current = true;
   }, [centered, engaged]);
 
   useEffect(() => { if (three.current) three.current.labels = labels; }, [labels]);
 
-  // camera mode — read back the current pose so switching never jumps
+  // camera mode — just changes the constraints; re-clamp the current tilt
   useEffect(() => {
     const st = three.current; if (!st) return;
     st.mode = mode;
-    if (mode !== "arcball") syncYawPitchFromQuat(st);   // derive yaw/pitch from the live quaternion
-    if (mode === "turntable" && Math.abs(st.pitch) > 1e-3) { st.pitch = 0; st.pitchVel = 0; applyYawPitch(st); }
+    st.pitch = clampPitch(st.pitch, mode);
+    if (mode === "turntable") st.pitchVel = 0;
   }, [mode]);
 
-  // a selection frames that body region front-on; clearing it reframes the whole body
+  // a selection MIGRATES the soft pivot to that region + dollies in — angle preserved
   useEffect(() => {
     const st = three.current;
     if (!st || !st.base) return;
     const m = selected ? MUSCLES.find(x => x.id === selected) : null;
     if (m && m.ly != null) {
       const t = clamp01((m.ly - LY_TOP) / (LY_BOT - LY_TOP));
-      const focusY1 = st.base.h * (0.5 - t);          // frame the region at screen centre
-      glideTo(st, FRONT_Q, st.base.h * 0.72, focusY1, 700);
+      st.pivotTarget.set(0, st.base.h * (0.5 - t), 0);   // migrate the orbit centre to that anatomical height
+      st.radiusTarget = st.base.h * 0.6;                 // dolly in to observe the region
     } else {
-      glideTo(st, FRONT_Q, st.base.radius0, 0, 700);
+      st.pivotTarget.copy(st.home.pivot);
+      st.radiusTarget = st.home.radius;
     }
   }, [selected]);
 
   // ── view controls ──────────────────────────────────────────────────────────
-  const zoom = (f: number) => { const st = three.current; if (!st) return; st.glide = null; st.radius = clampR(st.radius / f, st.base); };
-  const nudgeSpin = (dir: 1 | -1) => {
-    const st = three.current; if (!st) return;
-    st.glide = null; st.idle = false; st.bob = 0;
-    if (st.mode === "arcball") { st.momAxis.set(0, dir, 0); st.momAngle = NUDGE; }
-    else { st.yawVel = dir * NUDGE; }
-  };
-  const resetAll = () => { setSelected(null); setHovered(null); const st = three.current; if (st?.base) glideTo(st, FRONT_Q, st.base.radius0, 0, 700); };
+  const zoom = (f: number) => { const st = three.current; if (!st) return; st.radiusTarget = clampR(st.radiusTarget / f, st.base); };
+  const nudgeSpin = (dir: 1 | -1) => { const st = three.current; if (!st) return; st.glide = null; st.idle = false; st.yawVel = dir * NUDGE; };
+  const resetAll = () => { setSelected(null); setHovered(null); const st = three.current; if (st?.base) { st.pivotTarget.copy(st.home.pivot); st.radiusTarget = st.home.radius; glideCam(st, nearestFront(st.yaw), st.home.pitch, 700); } };
 
   // ── selectors ───────────────────────────────────────────────────────────────
   const pickSex = (s: "male" | "female") => { if (s === sex) return; setSex(s); setSelected(null); setHovered(null); };
@@ -496,7 +436,7 @@ export function BlenderBody() {
 .bb-cue-h{animation:bb-cue-h 4s ease-in-out infinite}
 .bb-cue-v{animation:bb-cue-v 4s ease-in-out infinite}`}</style>
 
-      {/* stage — the wireframe model fills the card */}
+      {/* stage — the wireframe exhibit fills the card */}
       <div ref={mountRef} className="absolute inset-0" style={{ touchAction: "none" }} />
 
       {/* projected muscle labels */}
@@ -542,7 +482,7 @@ export function BlenderBody() {
             Organs · soon
           </button>
         </div>
-        {/* camera-mode selector — Orbit (default, ±90°) · Free · Turn · Level */}
+        {/* camera-mode selector — Orbit (default) · Free · Turn · Level */}
         <div inert={muted} className={`flex gap-1 rounded-full p-1 ${CAPSULE} ${chrome}`}>
           {CAM_MODES.map(cm => (
             <button key={cm.id} onClick={() => setMode(cm.id)} title={cm.title}
@@ -552,7 +492,7 @@ export function BlenderBody() {
             </button>
           ))}
         </div>
-        {/* DEV: tessellation refinement — a family emits its 5 premium directions to compare live */}
+        {/* DEV: tessellation refinement */}
         {devMode && (
           <div inert={muted} className={`flex flex-col gap-1.5 rounded-2xl p-2 max-w-[248px] ${CAPSULE} ${chrome}`}>
             <div className="px-1 text-[9px] font-mono uppercase tracking-[0.15em] text-muted-foreground/55">Tess · {TESS_FAMILIES[0].family}</div>
@@ -644,8 +584,8 @@ export function BlenderBody() {
             <Ctrl onClick={resetAll} title="Recenter"><Crosshair className="w-4 h-4" /></Ctrl>
             <Ctrl onClick={() => zoom(1.2)}  title="Zoom in"><ZoomIn   className="w-4 h-4" /></Ctrl>
             <Ctrl onClick={() => zoom(0.84)} title="Zoom out"><ZoomOut className="w-4 h-4" /></Ctrl>
-            <Ctrl onClick={() => nudgeSpin(-1)} title="Spin left"><RotateCcw className="w-4 h-4" /></Ctrl>
-            <Ctrl onClick={() => nudgeSpin(1)}  title="Spin right"><RotateCw  className="w-4 h-4" /></Ctrl>
+            <Ctrl onClick={() => nudgeSpin(-1)} title="Orbit left"><RotateCcw className="w-4 h-4" /></Ctrl>
+            <Ctrl onClick={() => nudgeSpin(1)}  title="Orbit right"><RotateCw  className="w-4 h-4" /></Ctrl>
           </div>
           <span ref={degRef}
             className={`absolute left-full top-0 ml-2 h-8 px-2.5 flex items-center rounded-full text-[10px] font-mono tabular-nums pointer-events-none ${CAPSULE}`}
@@ -662,7 +602,7 @@ export function BlenderBody() {
         </div>
       )}
 
-      {/* preview gesture — a swaying hand ringed by chevrons: grab and turn any direction */}
+      {/* preview gesture — a swaying hand ringed by chevrons: orbit the camera any direction */}
       {!engaged && (
         <div className="pointer-events-none absolute bottom-7 inset-x-0 flex flex-col items-center gap-0.5" style={{ color: "rgba(255,255,255,0.38)" }}>
           <ChevronUp className="w-3.5 h-3.5 bb-cue-v" />
