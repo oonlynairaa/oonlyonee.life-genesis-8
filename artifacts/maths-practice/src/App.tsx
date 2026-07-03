@@ -38,6 +38,7 @@ import { BlenderBody }               from "@/modules/BlenderBody";
 import { ModuleFinance }             from "@/modules/ModuleFinance";
 import { ModuleHistory }             from "@/modules/ModuleHistory";
 import { ModuleWorldHistory }        from "@/modules/ModuleWorldHistory";
+import { ModuleWorld }               from "@/modules/ModuleWorld";
 import { ModuleSheet }               from "@/modules/ModuleSheet";
 import { ModuleMusic }               from "@/modules/ModuleMusic";
 import { ModuleIntro }               from "@/modules/ModuleIntro";
@@ -51,7 +52,7 @@ const SETTINGS_W = 288;
 type ModuleId =
   | "intro" | "spider" | "maths" | "music" | "memory" | "logic" | "news"
   | "geography" | "politics" | "transcription" | "exercise" | "body"
-  | "finance" | "history" | "worldhistory" | "sheet" | "skills" | "tasks";
+  | "finance" | "history" | "worldhistory" | "sheet" | "skills" | "tasks" | "world";
 
 type FolderDef = { id: string; name: string; moduleIds: ModuleId[] };
 
@@ -84,6 +85,7 @@ const MODULES: {
   { id: "sheet",         label: "Stack",        description: "A clean writing surface. Notes, tables and sketches — persistent and always at hand.",                                     Icon: Layers,       Component: ModuleSheet, fill: true },
   { id: "tasks",         label: "Tasks",        description: "A reminders-style checklist. Check off steps to fill the progress bar — one-time or resetting daily.",                    Icon: ListChecks,   Component: ModuleTasks, fill: true },
   { id: "skills",        label: "Skills",       description: "Retention tracker across all modules. See which skills are sharp and which need revisiting.",                              Icon: BarChart2,    Component: ModuleSkills },
+  { id: "world",         label: "World",        description: "A rotating globe — navigate places, news, politics, language and history, the whole world in one card.",                       Icon: Globe,        Component: ModuleWorld, fill: true },
 ];
 
 const WPM_OPTIONS      = [80, 120, 160, 200, 250, 300, 350, 400];
@@ -1607,7 +1609,15 @@ function AppInner() {
     }
     return all;
   });
-  const [hiddenIds,      setHiddenIds]      = useState<ModuleId[]>(() => loadLS("petra-hidden-ids", []));
+  const [hiddenIds,      setHiddenIds]      = useState<ModuleId[]>(() => {
+    // The 5 world-knowledge modules now live inside the "world" module — hide the
+    // standalone entries. Merge into any saved set so it applies for everyone;
+    // they can be re-shown via the Module Manager.
+    const saved  = loadLS<ModuleId[]>("petra-hidden-ids", []);
+    const merged = Array.from(new Set([...saved, "geography", "news", "politics", "transcription", "worldhistory"])) as ModuleId[];
+    localStorage.setItem("petra-hidden-ids", JSON.stringify(merged));
+    return merged;
+  });
   const [settingsOpen,   setSettingsOpen]   = useState(false);
   const [settingsPinned, setSettingsPinned] = useState(() => loadLS("petra-settings-pinned", false));
   const [settingsPos,    setSettingsPos]    = useState<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -2014,7 +2024,7 @@ function AppInner() {
                     const role = i - seqIdx;              // 0 = active, ±1 = neighbour slivers
                     const isActiveCard = role === 0;
                     const inWindow = Math.abs(role) <= 1 || i === fromIdx;   // active±1 + the slot we're leaving
-                    const heavy = id === "history" || id === "sheet" || id === "body";   // DOM / WebGL-heavy → shell while sliding
+                    const heavy = id === "history" || id === "sheet" || id === "body" || id === "world";   // DOM / WebGL-heavy → shell while sliding
                     const full = inWindow && (!heavy || settledIdx === seqIdx);
                     return (
                       <div key={id}
