@@ -59,6 +59,7 @@ const MOM_STOP = 0.0004;        // rad/frame — momentum cutoff
 const ROT_SPEED = 0.011;        // rad/px of drag (~0.63°/px)
 const VEL_CAPTURE = 0.55;       // release momentum = last frame's angle * this
 const NUDGE = 0.085;            // spin-button impulse (~quarter turn), rad/frame
+const EDGE_ANGLE = 18;          // ° — EdgesGeometry threshold: draw only crease / panel-boundary edges, hide flat-panel triangulation
 const MAX_PITCH = Math.PI / 2;  // ±90° → a 180° vertical range (top ↔ bottom); never flips over
 const AUTOLEVEL_K = 0.06;       // auto-level ease toward eye-level per frame
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
@@ -350,9 +351,17 @@ export function BlenderBody() {
       if (cancelled) return;
       if (st.holder) st.scene.remove(st.holder);
       const model = gltf.scene;
-      const wire = new THREE.MeshBasicMaterial({ color: 0xd6d2ff, wireframe: true, transparent: true, opacity: 0.85 });
-      model.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.material = wire; });
-      const box = new THREE.Box3().setFromObject(model);
+      const box = new THREE.Box3().setFromObject(model);              // bounds from the solid mesh
+      // render only the crease / panel-boundary edges (hide flat-panel triangulation) → engineered panel network
+      const lineMat = new THREE.LineBasicMaterial({ color: 0xd6d2ff, transparent: true, opacity: 0.85 });
+      const meshes: THREE.Mesh[] = [];
+      model.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) meshes.push(m); });
+      for (const m of meshes) {
+        const line = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, EDGE_ANGLE), lineMat);
+        line.applyMatrix4(m.matrix);
+        m.parent?.add(line);
+        m.visible = false;                                            // keep the mesh (for bounds) but draw only its edges
+      }
       const cc = box.getCenter(new THREE.Vector3());
       model.position.set(-cc.x, -cc.y, -cc.z);        // centre the mass on the holder's origin → rotates in place
       const holder = new THREE.Group();
