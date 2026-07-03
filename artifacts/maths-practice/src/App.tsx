@@ -156,6 +156,51 @@ function SegOpt({ value, current, onSet, label }: {
   );
 }
 
+// A collapsible SETTING capsule — every multi-option setting uses this (dev + normal),
+// for a consistent language. Collapsed: name + current value. Click → expands vertically
+// to reveal the options as nested capsules; selecting one updates + collapses.
+function CapsuleSetting({ label, hint, options, value, onSelect, disabled }: {
+  label: string;
+  hint?: string;
+  options: { value: string; label: string }[];
+  value: string;
+  onSelect: (v: string) => void;
+  disabled?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const current = options.find(o => o.value === value);
+  return (
+    <div className={`px-1 py-1 ${disabled ? "opacity-40 pointer-events-none" : ""}`}>
+      <button type="button" onClick={() => setOpen(o => !o)}
+        className="w-full flex items-center justify-between gap-3 py-2 px-3 rounded-xl bg-secondary/40 hover:bg-secondary/60 transition-colors">
+        <span className="text-xs font-semibold font-mono text-muted-foreground">{label}</span>
+        <span className="flex items-center gap-1.5 text-[11px] font-mono text-foreground/90 whitespace-nowrap">
+          {current?.label ?? value}
+          <span className={`inline-block text-[9px] text-muted-foreground/60 transition-transform duration-200 ${open ? "rotate-180" : ""}`}>▾</span>
+        </span>
+      </button>
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div key="opts" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }} className="overflow-hidden">
+            <div className="flex flex-col gap-1 pt-1 pl-3">
+              {options.map(o => (
+                <button key={o.value} type="button" onClick={() => { onSelect(o.value); setOpen(false); }}
+                  className={`w-full flex items-center justify-between py-1.5 px-3 rounded-lg text-[11px] font-mono transition-colors ${
+                    o.value === value ? "bg-primary text-primary-foreground" : "bg-secondary/30 text-muted-foreground hover:text-foreground hover:bg-secondary/60"}`}>
+                  {o.label}
+                  {o.value === value && <span className="text-[8px] opacity-80">●</span>}
+                </button>
+              ))}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+      {hint && <span className="block px-3 pt-1 text-[10px] text-muted-foreground/50">{hint}</span>}
+    </div>
+  );
+}
+
 // ─── Jiggle icon wrapper ──────────────────────────────────────────────────────
 
 function JiggleIcon({ Icon }: { Icon: React.ComponentType<{ className?: string }> }) {
@@ -199,34 +244,12 @@ function SettingsRSVPSection({ rowClass, selectClass }: { rowClass: string; sele
             className="overflow-hidden"
           >
             <div className="flex flex-col gap-1 pt-1 pb-0.5">
-              <div className={rowClass}>
-                <div className="flex flex-col gap-0.5">
-                  <span className={`text-xs font-semibold font-mono ${enabled ? "text-foreground" : "text-muted-foreground"}`}>Speed</span>
-                  <span className="text-[10px] text-muted-foreground/60">Words per minute</span>
-                </div>
-                <select value={wpm} onChange={(e) => setWpm(Number(e.target.value))} disabled={!enabled} className={selectClass} data-testid="select-wpm">
-                  {WPM_OPTIONS.map((v) => <option key={v} value={v}>{v} wpm</option>)}
-                </select>
-              </div>
-              <div className={rowClass}>
-                <div className="flex flex-col gap-0.5">
-                  <span className={`text-xs font-semibold font-mono ${enabled ? "text-foreground" : "text-muted-foreground"}`}>Display</span>
-                  <span className="text-[10px] text-muted-foreground/60">Words shown at once</span>
-                </div>
-                <select value={chunkSize} onChange={(e) => setChunkSize(Number(e.target.value))} disabled={!enabled} className={selectClass} data-testid="select-chunk">
-                  {CHUNK_OPTIONS.map((v) => <option key={v} value={v}>{v} {v === 1 ? "word" : "words"}</option>)}
-                </select>
-              </div>
-              <div className={rowClass}>
-                <div className="flex flex-col gap-0.5">
-                  <span className={`text-xs font-semibold font-mono ${enabled ? "text-foreground" : "text-muted-foreground"}`}>Pivot</span>
-                  <span className="text-[10px] text-muted-foreground/60">Anchor on the first letter, or pinned in the middle</span>
-                </div>
-                <select value={pivotAlign} onChange={(e) => setPivotAlign(e.target.value as "left" | "center")} disabled={!enabled} className={selectClass} data-testid="select-pivot">
-                  <option value="left">Left</option>
-                  <option value="center">Middle</option>
-                </select>
-              </div>
+              <CapsuleSetting label="Speed" hint="Words per minute" value={String(wpm)} disabled={!enabled}
+                onSelect={v => setWpm(Number(v))} options={WPM_OPTIONS.map(v => ({ value: String(v), label: `${v} wpm` }))} />
+              <CapsuleSetting label="Display" hint="Words shown at once" value={String(chunkSize)} disabled={!enabled}
+                onSelect={v => setChunkSize(Number(v))} options={CHUNK_OPTIONS.map(v => ({ value: String(v), label: `${v} ${v === 1 ? "word" : "words"}` }))} />
+              <CapsuleSetting label="Pivot" hint="Anchor on the first letter, or pinned in the middle" value={pivotAlign} disabled={!enabled}
+                onSelect={v => setPivotAlign(v as "left" | "center")} options={[{ value: "left", label: "Left" }, { value: "center", label: "Middle" }]} />
               <div className={`flex items-center justify-between gap-4 py-2.5 px-3 rounded-lg transition-all duration-300 opacity-40 hover:opacity-80 ${enabled && introEnabled ? "shadow-[0_0_10px_2px] shadow-primary/20 ring-1 ring-primary/25" : ""}`}>
                 <div className="flex flex-col gap-0.5">
                   <span className={`text-xs font-semibold font-mono ${enabled && introEnabled ? "text-foreground" : "text-muted-foreground"}`}>Full text</span>
@@ -241,16 +264,9 @@ function SettingsRSVPSection({ rowClass, selectClass }: { rowClass: string; sele
                 </div>
                 <PillToggle value={flashEnabled} onChange={setFlashEnabled} disabled={!enabled} />
               </div>
-              <div className={`flex items-center justify-between gap-4 py-2.5 px-3 rounded-lg transition-all duration-300 opacity-40 hover:opacity-80 ${enabled && introEnabled && flashEnabled ? "shadow-[0_0_10px_2px] shadow-primary/20 ring-1 ring-primary/25" : ""}`}>
-                <div className="flex flex-col gap-0.5">
-                  <span className={`text-xs font-semibold font-mono ${enabled && introEnabled && flashEnabled ? "text-foreground" : "text-muted-foreground"}`}>Duration</span>
-                  <span className="text-[10px] text-muted-foreground/60">Reading time before flash</span>
-                </div>
-                <select value={introDuration} onChange={(e) => setIntroDuration(Number(e.target.value))} disabled={!enabled || !introEnabled || !flashEnabled}
-                  className={`bg-secondary border border-border rounded-md text-xs font-mono text-foreground px-2 py-1 outline-none cursor-pointer hover:border-primary/40 transition-colors duration-200 ${enabled && introEnabled && flashEnabled ? "opacity-100" : "opacity-40 pointer-events-none"}`}>
-                  {DURATION_OPTIONS.map((v) => <option key={v} value={v}>{v}s</option>)}
-                </select>
-              </div>
+              <CapsuleSetting label="Duration" hint="Reading time before flash" value={String(introDuration)}
+                disabled={!enabled || !introEnabled || !flashEnabled}
+                onSelect={v => setIntroDuration(Number(v))} options={DURATION_OPTIONS.map(v => ({ value: String(v), label: `${v}s` }))} />
             </div>
           </motion.div>
         )}
@@ -479,14 +495,8 @@ function SettingsPanel({
         <div className="border-t border-border/40 my-1" />
 
         {/* Nav position */}
-        <div className="flex flex-col gap-2 py-2.5 px-3 rounded-lg opacity-60 hover:opacity-90 transition-opacity">
-          <span className="text-xs font-semibold font-mono text-muted-foreground">Nav position</span>
-          <div className="grid grid-cols-4 gap-1 bg-secondary/50 rounded-lg p-1">
-            {(["bottom","top","left","right"] as NavPosition[]).map((p) => (
-              <SegOpt key={p} value={p} current={navPosition} onSet={(v) => setNavPosition(v as NavPosition)} label={p} />
-            ))}
-          </div>
-        </div>
+        <CapsuleSetting label="Nav position" value={navPosition} onSelect={v => setNavPosition(v as NavPosition)}
+          options={[{ value: "bottom", label: "Bottom" }, { value: "top", label: "Top" }, { value: "left", label: "Left" }, { value: "right", label: "Right" }]} />
 
         <div className="border-t border-border/40 my-1" />
 
@@ -513,31 +523,22 @@ function SettingsPanel({
         <div className="border-t border-border/40 my-1" />
 
         {/* Title explains — how the expanding title presents module descriptions */}
-        <div className="flex flex-col gap-2 py-2.5 px-3 rounded-lg opacity-60 hover:opacity-90 transition-opacity">
-          <span className="text-xs font-semibold font-mono text-muted-foreground">Title explains as</span>
-          <div className="grid grid-cols-2 gap-1 bg-secondary/50 rounded-lg p-1">
-            <SegOpt value="rsvp" current={explain} onSet={() => pickExplain("rsvp")} label="rsvp" />
-            <SegOpt value="text" current={explain} onSet={() => pickExplain("text")} label="full text" />
-          </div>
-        </div>
+        <CapsuleSetting label="Title explains as" value={explain} onSelect={v => pickExplain(v as "rsvp" | "text")}
+          options={[{ value: "rsvp", label: "RSVP" }, { value: "text", label: "Full text" }]} />
 
         <div className="border-t border-border/40 my-1" />
 
         {/* Time — the top-left time capsule */}
         <ToggleRow label="Time" hint="Show the time capsule (top-left)" checked={clock.show} onToggle={() => patchClock({ show: !clock.show })} />
         {clock.show && (
-          <div className="flex flex-col gap-2 py-2 px-3 rounded-lg opacity-60 hover:opacity-90 transition-opacity">
-            <div className="grid grid-cols-2 gap-1 bg-secondary/50 rounded-lg p-1">
-              <SegOpt value="digital" current={clock.mode} onSet={() => patchClock({ mode: "digital" })} label="digital" />
-              <SegOpt value="bars"    current={clock.mode} onSet={() => patchClock({ mode: "bars" })}    label="bars" />
-            </div>
+          <div className="flex flex-col gap-1 py-2 px-1 rounded-lg opacity-70 hover:opacity-100 transition-opacity">
+            <CapsuleSetting label="Time style" value={clock.mode} onSelect={v => patchClock({ mode: v as ClockSettings["mode"] })}
+              options={[{ value: "digital", label: "Digital" }, { value: "bars", label: "Bars" }]} />
             {clock.mode === "digital" && (
-              <div className="grid grid-cols-2 gap-1 bg-secondary/50 rounded-lg p-1">
-                <SegOpt value="fill" current={clock.progress} onSet={() => patchClock({ progress: "fill" })} label="fill" />
-                <SegOpt value="rim"  current={clock.progress} onSet={() => patchClock({ progress: "rim" })}  label="rim ⚗" />
-              </div>
+              <CapsuleSetting label="Progress" value={clock.progress} onSelect={v => patchClock({ progress: v as ClockSettings["progress"] })}
+                options={[{ value: "fill", label: "Fill" }, { value: "rim", label: "Rim ⚗" }]} />
             )}
-            <div className="grid grid-cols-3 gap-1 bg-secondary/50 rounded-lg p-1">
+            <div className="grid grid-cols-3 gap-1 bg-secondary/50 rounded-lg p-1 mx-1">
               {(["h", "m", "s"] as const).map(u => (
                 <button key={u} onClick={() => patchClock({ [u]: !clock[u] })}
                   className={`flex-1 py-1 text-[10px] font-mono rounded-md transition-all duration-150 ${
