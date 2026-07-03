@@ -3,7 +3,7 @@
 // Unified activity timeline — module visits and financial receipts,
 // grouped by calendar day, most recent first.
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import {
   Hash, BrainCircuit, Lightbulb, ScrollText, Compass,
   Landmark, Mic, Dumbbell, BarChart2, PoundSterling,
@@ -132,8 +132,17 @@ export function ModuleHistory() {
     return () => window.removeEventListener("focus", refresh);
   }, []);
 
-  const groups  = groupByDay(log);
-  const isEmpty = log.length === 0;
+  // Render only the most-recent slice. The log grows unboundedly, and mounting
+  // thousands of rows stalled the frame when landing on this module. Older
+  // entries stay in storage — they're just not painted.
+  const MAX_RENDER = 120;
+  const capped = useMemo(
+    () => (log.length <= MAX_RENDER ? log : [...log].sort((a, b) => b.timestamp - a.timestamp).slice(0, MAX_RENDER)),
+    [log],
+  );
+  const groups    = groupByDay(capped);
+  const isEmpty   = log.length === 0;
+  const truncated = log.length - capped.length;
 
   return (
     <div className="flex flex-col h-full">
@@ -167,9 +176,16 @@ export function ModuleHistory() {
               </p>
             </div>
           ) : (
-            groups.map(({ day, items }) => (
-              <DaySection key={day} day={day} items={items} />
-            ))
+            <>
+              {groups.map(({ day, items }) => (
+                <DaySection key={day} day={day} items={items} />
+              ))}
+              {truncated > 0 && (
+                <p className="text-center text-[10px] font-mono text-muted-foreground/25 py-6">
+                  + {truncated} older {truncated === 1 ? "entry" : "entries"} in storage
+                </p>
+              )}
+            </>
           )}
         </div>
       </div>
