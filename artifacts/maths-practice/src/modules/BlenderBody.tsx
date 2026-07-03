@@ -1,17 +1,20 @@
 // ─── Blender Body ─────────────────────────────────────────────────────────────
-// Replaces the legacy procedural SVG anatomy: loads the Blender-authored master
-// anatomical asset (.glb) and renders it as the OonlyOnee hollow wireframe on
-// the dark card. Keeps the full floating-capsule chrome the SVG module carried —
-// sex / category selectors, the muscle-group rail, Labels, the workout builder
-// (still writes into the Task List), the view controls + degrees readout, the
-// info panel and the preview gesture cue — now wired to the three.js camera
-// (spin / zoom / recenter drive the orbit; a muscle focuses the camera on that
-// body region). The .glb lives in public/models, exported from blender/body model.
+// Loads the Blender-authored master anatomical asset (.glb) and renders it as
+// the OonlyOnee hollow wireframe on the dark card, driven by a CUSTOM turntable
+// controller that reproduces the SVG module's motion rules exactly:
+//   • horizontal drag spins the body; vertical drag pans it up/down
+//   • on release BOTH glide and decelerate on the same curve (vel *= 0.94/frame)
+//   • idle preview = a slow continuous turntable tour + a gentle bob
+//   • engaging the card settles the body to the front on an easeOutQuart flourish
+//   • the spin buttons give a ~quarter-turn momentum push; a muscle focuses the
+//     camera on that body region on the same glide.
+// Full floating-capsule chrome (sex/category, muscle rail, Labels, workout
+// builder → Task List, view controls + live degrees, info panel, gesture cue).
+// The .glb lives in public/models, exported from blender/body model.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { ZoomIn, ZoomOut, RotateCcw, RotateCw, Crosshair, Hand, ChevronLeft, ChevronRight, ChevronUp, ChevronDown } from "lucide-react";
+import { ZoomIn, ZoomOut, RotateCcw, RotateCw, Crosshair, Orbit, Hand, ChevronLeft, ChevronRight, ChevronUp, ChevronDown } from "lucide-react";
 import { CardSlot, useCardCentered, useCardEngaged } from "@/components/CardSlots";
 import { MUSCLES, MUSCLE_ICONS, type MuscleId } from "@/modules/anatomyData";
 import { loadState as loadTasksState } from "@/modules/ModuleTasks";
@@ -20,28 +23,72 @@ const CAPSULE = "bg-background/85 backdrop-blur-2xl border border-white/[0.07] s
 const MODELS: Record<"male" | "female", string> = { male: "body_male.glb", female: "body_female.glb" };
 const url = (f: string) => `${import.meta.env.BASE_URL}models/${f}`;
 
-// anatomy systems — muscular today; skeletal, organs… slot in here later
 const CATEGORIES = [{ id: "muscular", label: "Muscular" }] as const;
 type CategoryId = (typeof CATEGORIES)[number]["id"];
 
-// legacy SVG head/feet band (viewBox units) — maps a muscle's label anchor to a
+// three-letter shorthand so every icon'd rail capsule is the SAME width (the
+// icon already carries the meaning; the full name still shows on hover). Each
+// abbreviation sits in a fixed-width centred slot so the capsules line up
+// regardless of the (proportional) glyph widths.
+const ABBR: Record<MuscleId, string> = {
+  neck: "NEC", shoulders: "SHO", chest: "CHE", back: "BAC", abs: "ABS",
+  obliques: "OBL", biceps: "BIC", triceps: "TRI", forearms: "FOR",
+  glutes: "GLU", quads: "QUA", hamstrings: "HAM", calves: "CAL",
+};
+
+// legacy SVG head/feet band (viewBox units) → a muscle's label anchor maps to a
 // height fraction of the model so selecting one presents that body region
 const LY_TOP = 130, LY_BOT = 866;
 
+// motion constants — lifted verbatim from the SVG turntable so the feel matches
+const TAU = Math.PI * 2;
+const IDLE_SPEED = TAU / 14;    // rad/s — one tour every ~14s
+const BOB_HZ = 0.18;            // idle bob cycles/s
+const DECAY = 0.94;             // per-frame momentum decay (spin AND pan)
+const SPIN_STOP = 0.0004;       // rad/frame — spin momentum cutoff
+const DRAG_K = 0.011;           // rad/px — horizontal drag → spin (~0.63°/px)
+const VEL_CAPTURE = 0.55;       // momentum seed = last frame's delta * this
+const NUDGE = 0.085;            // spin-button impulse (~quarter turn)
+const TILT_K = 0.009;          // rad/px — vertical drag → polar tilt (orbit mode)
+const POLAR_MIN = 0.14, POLAR_MAX = Math.PI - 0.14;   // keep off the poles (avoid the flip)
+const FOV = 35, FOV_HALF_TAN = Math.tan((FOV / 2) * Math.PI / 180);
+const FRONT_AZ = Math.PI;        // the .glb faces −Z, so the body presents its front at az = π (shown as 0°)
+
+const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+
+type Base = { h: number; targetY0: number; radius0: number };
+type Glide = { az0: number; az1: number; panY0: number; panY1: number; r0: number; r1: number; p0: number; p1: number; bob0: number; t0: number; dur: number };
 type SceneState = {
   renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera;
-  controls: OrbitControls; model: THREE.Group | null; raf: number; run: boolean;
-  move: { target: THREE.Vector3; pos: THREE.Vector3 } | null;   // programmatic camera glide
-  spinVel: number;                                              // decaying manual spin
-  frame: { h: number; target: THREE.Vector3; pos: THREE.Vector3 } | null;
+  model: THREE.Group | null; raf: number; run: boolean;
+  base: Base | null;
+  az: number; panY: number; radius: number; bob: number; polar: number;   // turntable + orbit state
+  rotVel: number; panVel: number; polarVel: number;                        // momentum (spin / pan / tilt)
+  idle: boolean; dragging: boolean; free: boolean;                         // free = orbit (tilt) mode
+  glide: Glide | null;
   labels: boolean;
 };
+
+const clampPan = (v: number, base: Base | null) => { const m = base ? base.h * 0.55 : 1; return Math.max(-m, Math.min(m, v)); };
+const clampR = (v: number, base: Base | null) => { const mn = base ? base.h * 0.45 : 0.5, mx = base ? base.h * 3.5 : 20; return Math.max(mn, Math.min(mx, v)); };
+const clampPolar = (v: number) => Math.max(POLAR_MIN, Math.min(POLAR_MAX, v));
+const nearestFront = (az: number) => Math.round((az - FRONT_AZ) / TAU) * TAU + FRONT_AZ;   // closest front orientation
+function glideTo(st: SceneState, az1: number, panY1: number, r1: number, dur: number, polar1 = Math.PI / 2) {
+  st.glide = { az0: st.az, az1, panY0: st.panY, panY1, r0: st.radius, r1, p0: st.polar, p1: polar1, bob0: st.bob, t0: performance.now(), dur };
+  st.idle = false; st.rotVel = 0; st.panVel = 0; st.polarVel = 0;
+}
+function settleToFront(st: SceneState, extraTurns: number, dur: number) {
+  const forward = (((FRONT_AZ - st.az) % TAU) + TAU) % TAU;      // spin FORWARD into the next front
+  const az1 = st.az + forward + TAU * extraTurns;
+  glideTo(st, az1, 0, st.base ? st.base.radius0 : st.radius, dur);
+}
 
 export function BlenderBody() {
   const mountRef = useRef<HTMLDivElement>(null);
   const labelRefs = useRef<Record<string, HTMLSpanElement | null>>({});
   const degRef = useRef<HTMLSpanElement>(null);
   const three = useRef<SceneState | null>(null);
+  const mountedRef = useRef(false);
 
   const [sex, setSex] = useState<"male" | "female">("male");
   const [loading, setLoading] = useState(true);
@@ -49,6 +96,7 @@ export function BlenderBody() {
   const [hovered, setHovered] = useState<MuscleId | null>(null);
   const [selected, setSelected] = useState<MuscleId | null>(null);
   const [labels, setLabels] = useState(false);
+  const [freeOrbit, setFreeOrbit] = useState(false);
   const [workout, setWorkout] = useState(false);
   const [workoutSet, setWorkoutSet] = useState<Set<MuscleId>>(new Set());
   const [pickingDay, setPickingDay] = useState(false);
@@ -56,11 +104,11 @@ export function BlenderBody() {
 
   const centered = useCardCentered();
   const engaged = useCardEngaged();
-  const focus = hovered ?? selected;                 // highlight follows hover, falls back to selection
+  const focus = hovered ?? selected;
   const muted = !engaged;
   const chrome = engaged ? "" : "pointer-events-none";
 
-  // ── set up renderer / scene / camera / controls / loop (once) ──────────────
+  // ── set up renderer / scene / camera + the turntable loop (once) ────────────
   useEffect(() => {
     const mount = mountRef.current;
     if (!mount) return;
@@ -68,29 +116,19 @@ export function BlenderBody() {
     renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
     renderer.setClearColor(0x000000, 0);
     mount.appendChild(renderer.domElement);
-    renderer.domElement.style.width = "100%";
-    renderer.domElement.style.height = "100%";
-    renderer.domElement.style.display = "block";
+    const dom = renderer.domElement;
+    dom.style.width = "100%"; dom.style.height = "100%"; dom.style.display = "block";
+    dom.style.touchAction = "none"; dom.style.cursor = "grab";
 
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(35, 1, 0.01, 100);
-    camera.position.set(0, 0.95, 4.4);
+    const camera = new THREE.PerspectiveCamera(FOV, 1, 0.01, 100);
 
-    const controls = new OrbitControls(camera, renderer.domElement);
-    controls.target.set(0, 0.95, 0);
-    controls.enableDamping = true;
-    controls.dampingFactor = 0.08;
-    controls.enablePan = true;
-    controls.autoRotate = true;
-    controls.autoRotateSpeed = 1.4;
-    controls.minDistance = 1.2;
-    controls.maxDistance = 9;
-
-    const state: SceneState = {
-      renderer, scene, camera, controls, model: null, raf: 0, run: true,
-      move: null, spinVel: 0, frame: null, labels: false,
+    const st: SceneState = {
+      renderer, scene, camera, model: null, raf: 0, run: true,
+      base: null, az: FRONT_AZ, panY: 0, radius: 3, bob: 0, polar: Math.PI / 2,
+      rotVel: 0, panVel: 0, polarVel: 0, idle: true, dragging: false, free: false, glide: null, labels: false,
     };
-    three.current = state;
+    three.current = st;
 
     const resize = () => {
       const w = mount.clientWidth || 1, h = mount.clientHeight || 1;
@@ -100,56 +138,139 @@ export function BlenderBody() {
     resize();
     const ro = new ResizeObserver(resize); ro.observe(mount);
 
+    const compose = () => {
+      const yy = (st.base ? st.base.targetY0 : 0.95) + st.panY + st.bob;
+      const sinP = Math.sin(st.polar), cosP = Math.cos(st.polar);   // polar = PI/2 → level turntable
+      camera.position.set(st.radius * sinP * Math.sin(st.az), yy + st.radius * cosP, st.radius * sinP * Math.cos(st.az));
+      camera.up.set(0, 1, 0);
+      camera.lookAt(0, yy, 0);
+    };
+
+    // ── custom turntable input (replaces OrbitControls) ──────────────────────
+    const ptrs = new Map<number, [number, number]>();
+    let drag: { x: number; y: number; az: number; panY: number; polar: number; panK: number } | null = null;
+    let pinchD: number | null = null;
+    let lastTap = 0;
+
+    const doReset = () => { setSelected(null); setHovered(null); glideTo(st, nearestFront(st.az), 0, st.base ? st.base.radius0 : st.radius, 700); };
+
+    const onDown = (e: PointerEvent) => {
+      ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+      const now = performance.now();
+      if (ptrs.size === 1 && now - lastTap < 280) { lastTap = now; doReset(); return; }   // double-tap → recenter
+      lastTap = now;
+      try { dom.setPointerCapture(e.pointerId); } catch { /* gone */ }
+      st.glide = null; st.idle = false; st.rotVel = 0; st.panVel = 0; st.bob = 0;   // grab a moving body
+      if (ptrs.size === 2) {
+        const [a, b] = [...ptrs.values()]; pinchD = Math.hypot(a[0] - b[0], a[1] - b[1]); drag = null; st.dragging = true;
+      } else {
+        st.dragging = true;
+        const visH = 2 * st.radius * FOV_HALF_TAN;                 // world height across the viewport
+        const panK = visH / (mount.clientHeight || 1);            // 1:1 vertical drag
+        drag = { x: e.clientX, y: e.clientY, az: st.az, panY: st.panY, polar: st.polar, panK };
+      }
+    };
+    const onMove = (e: PointerEvent) => {
+      if (!ptrs.has(e.pointerId)) return;
+      ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+      if (ptrs.size >= 2 && pinchD) {                              // pinch → zoom
+        const [a, b] = [...ptrs.values()]; const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+        if (d > 0) { st.radius = clampR(st.radius * (pinchD / d), st.base); pinchD = d; }
+        return;
+      }
+      if (!drag) return;
+      const naz = drag.az + (e.clientX - drag.x) * DRAG_K;         // horizontal → spin
+      st.rotVel = (naz - st.az) * VEL_CAPTURE;                     // momentum source
+      st.az = naz;
+      if (st.free) {                                              // orbit → vertical drag TILTS (any angle)
+        const nP = clampPolar(drag.polar + (e.clientY - drag.y) * TILT_K);
+        st.polarVel = (nP - st.polar) * VEL_CAPTURE;              // same momentum capture as the spin
+        st.polar = nP;
+      } else {                                                    // turntable → vertical drag PANS
+        const npanY = clampPan(drag.panY + (e.clientY - drag.y) * drag.panK, st.base);
+        st.panVel = (npanY - st.panY) * VEL_CAPTURE;
+        st.panY = npanY;
+      }
+    };
+    const onUp = (e: PointerEvent) => {
+      ptrs.delete(e.pointerId);
+      if (ptrs.size < 2) pinchD = null;
+      if (ptrs.size === 0) { drag = null; st.dragging = false; }   // release → momentum glide (loop)
+    };
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      st.glide = null;
+      st.radius = clampR(st.radius * Math.exp(e.deltaY * 0.0012), st.base);
+    };
+    dom.addEventListener("pointerdown", onDown);
+    dom.addEventListener("pointermove", onMove);
+    dom.addEventListener("pointerup", onUp);
+    dom.addEventListener("pointercancel", onUp);
+    dom.addEventListener("wheel", onWheel, { passive: false });
+
+    // ── labels projection ────────────────────────────────────────────────────
     const projV = new THREE.Vector3();
     const updateLabels = () => {
-      const fr = state.frame; if (!fr) return;
+      const b = st.base; if (!b) return;
       const w = mount.clientWidth, h = mount.clientHeight;
       for (const m of MUSCLES) {
         const el = labelRefs.current[m.id];
         if (!el) continue;
         if (m.ly == null) { el.style.display = "none"; continue; }
-        const t = Math.min(1, Math.max(0, (m.ly - LY_TOP) / (LY_BOT - LY_TOP)));
-        projV.set(0, fr.h * (1 - t), 0).project(camera);
-        if (projV.z > 1) { el.style.display = "none"; continue; }         // behind the camera
-        const x = (projV.x * 0.5 + 0.5) * w, y = (-projV.y * 0.5 + 0.5) * h;
+        const t = clamp01((m.ly - LY_TOP) / (LY_BOT - LY_TOP));
+        projV.set(0, b.h * (1 - t), 0).project(camera);
+        if (projV.z > 1) { el.style.display = "none"; continue; }
         el.style.display = "";
-        el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+        el.style.transform = `translate(${((projV.x * 0.5 + 0.5) * w).toFixed(1)}px, ${((-projV.y * 0.5 + 0.5) * h).toFixed(1)}px)`;
       }
     };
 
-    const off = new THREE.Vector3();
+    // ── the loop ─────────────────────────────────────────────────────────────
+    let last = performance.now(), phase = 0;
     const loop = () => {
-      state.raf = requestAnimationFrame(loop);
-      if (!state.run) return;                        // paused when parked off-screen
-      const c = state.controls, cam = state.camera;
-      if (state.move) {                              // glide to a recenter / muscle focus
-        c.target.lerp(state.move.target, 0.12);
-        cam.position.lerp(state.move.pos, 0.12);
-        if (cam.position.distanceTo(state.move.pos) < 0.003) state.move = null;
-      } else if (state.spinVel) {                     // decaying manual spin nudge
-        off.copy(cam.position).sub(c.target);
-        const a = state.spinVel;
-        const nx = off.x * Math.cos(a) - off.z * Math.sin(a);
-        const nz = off.x * Math.sin(a) + off.z * Math.cos(a);
-        off.x = nx; off.z = nz;
-        cam.position.copy(c.target).add(off);
-        state.spinVel *= 0.9;
-        if (Math.abs(state.spinVel) < 0.0003) state.spinVel = 0;
+      st.raf = requestAnimationFrame(loop);
+      const now = performance.now();
+      if (!st.run) { last = now; return; }                         // parked → paused
+      const dt = Math.min(0.05, (now - last) / 1000); last = now;
+      const bobAmp = st.base ? st.base.h * 0.008 : 0.014;
+      const panStop = st.base ? st.base.h * 0.00005 : 0.00005;
+      if (st.glide) {                                              // settle / focus / recenter / level
+        const g = st.glide;
+        const t = Math.min(1, (now - g.t0) / g.dur), e = 1 - (1 - t) ** 4;   // easeOutQuart
+        st.az = g.az0 + (g.az1 - g.az0) * e;
+        st.panY = g.panY0 + (g.panY1 - g.panY0) * e;
+        st.radius = g.r0 + (g.r1 - g.r0) * e;
+        st.polar = g.p0 + (g.p1 - g.p0) * e;
+        st.bob = g.bob0 * (1 - e);
+        if (t >= 1) st.glide = null;
+      } else if (st.idle) {                                        // preview tour + bob
+        st.az += IDLE_SPEED * dt;
+        phase += dt; st.bob = Math.sin(phase * BOB_HZ * TAU) * bobAmp;
+      } else if (!st.dragging && (st.rotVel || st.panVel || st.polarVel)) {   // momentum glide (spin + pan/tilt)
+        st.rotVel *= DECAY; st.panVel *= DECAY; st.polarVel *= DECAY;
+        const spinning = Math.abs(st.rotVel) >= SPIN_STOP;
+        const panning = Math.abs(st.panVel) >= panStop;
+        const tilting = Math.abs(st.polarVel) >= SPIN_STOP;
+        if (spinning) st.az += st.rotVel;
+        if (panning) { const np = clampPan(st.panY + st.panVel, st.base); if (np === st.panY) st.panVel = 0; st.panY = np; }
+        if (tilting) { const np = clampPolar(st.polar + st.polarVel); if (np === st.polar) st.polarVel = 0; st.polar = np; }
+        if (!spinning && !panning && !tilting) { st.rotVel = 0; st.panVel = 0; st.polarVel = 0; }
       }
-      c.update();
-      state.renderer.render(state.scene, cam);
-      if (degRef.current) {
-        const deg = c.getAzimuthalAngle() * 180 / Math.PI;
-        degRef.current.textContent = `${Math.round((deg % 360 + 360) % 360)}°`;
-      }
-      if (state.labels) updateLabels();
+      compose();
+      renderer.render(scene, camera);
+      if (degRef.current) degRef.current.textContent = `${Math.round((((st.az - FRONT_AZ) * 180 / Math.PI) % 360 + 360) % 360)}°`;
+      if (st.labels) updateLabels();
     };
     loop();
 
     return () => {
-      cancelAnimationFrame(state.raf);
+      cancelAnimationFrame(st.raf);
       ro.disconnect();
-      controls.dispose();
+      dom.removeEventListener("pointerdown", onDown);
+      dom.removeEventListener("pointermove", onMove);
+      dom.removeEventListener("pointerup", onUp);
+      dom.removeEventListener("pointercancel", onUp);
+      dom.removeEventListener("wheel", onWheel);
       scene.traverse(o => {
         const m = o as THREE.Mesh;
         if (m.geometry) m.geometry.dispose();
@@ -157,7 +278,7 @@ export function BlenderBody() {
         if (Array.isArray(mat)) mat.forEach(x => x.dispose()); else mat?.dispose();
       });
       renderer.dispose();
-      renderer.domElement.remove();
+      dom.remove();
       three.current = null;
     };
   }, []);
@@ -171,90 +292,73 @@ export function BlenderBody() {
     let cancelled = false;
     loader.load(url(MODELS[sex]), (gltf) => {
       if (cancelled) return;
-      if (st.model) { st.scene.remove(st.model); }
+      if (st.model) st.scene.remove(st.model);
       const model = gltf.scene;
-      const wire = new THREE.MeshBasicMaterial({
-        color: 0xd6d2ff, wireframe: true, transparent: true, opacity: 0.85,
-      });
-      model.traverse((o) => {
-        const m = o as THREE.Mesh;
-        if (m.isMesh) m.material = wire;
-      });
+      const wire = new THREE.MeshBasicMaterial({ color: 0xd6d2ff, wireframe: true, transparent: true, opacity: 0.85 });
+      model.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.material = wire; });
       const box = new THREE.Box3().setFromObject(model);
       const cc = box.getCenter(new THREE.Vector3());
-      model.position.x -= cc.x; model.position.z -= cc.z; model.position.y -= box.min.y;
+      model.position.x -= cc.x; model.position.z -= cc.z; model.position.y -= box.min.y;   // feet on the ground, centred
       st.scene.add(model);
       st.model = model;
       const h = box.max.y - box.min.y;
-      const target = new THREE.Vector3(0, h * 0.5, 0);
-      const pos = new THREE.Vector3(0, h * 0.5, h * 1.15);
-      st.controls.target.copy(target);
-      st.camera.position.copy(pos);
-      st.controls.minDistance = h * 0.5;
-      st.controls.maxDistance = h * 5;
-      st.controls.update();
-      st.frame = { h, target, pos };
-      st.move = null; st.spinVel = 0;
+      st.base = { h, targetY0: h * 0.5, radius0: h * 1.15 };
+      st.panY = 0; st.bob = 0; st.radius = h * 1.15; st.polar = Math.PI / 2; st.rotVel = 0; st.panVel = 0; st.polarVel = 0; st.glide = null;
       setLoading(false);
     }, undefined, () => setLoading(false));
     return () => { cancelled = true; };
   }, [sex]);
 
-  // pause the render loop while parked, stop the idle spin once grabbed
+  // ── engagement state machine (mirrors the SVG module) ──────────────────────
+  //   parked  → frozen at the front · preview → idle tour · engaged → settle+hold
   useEffect(() => {
-    if (three.current) three.current.run = centered;
-    if (three.current) three.current.controls.autoRotate = !engaged;
+    const st = three.current; if (!st) return;
+    st.run = centered;
+    if (!centered) {
+      st.idle = false; st.glide = null; st.rotVel = 0; st.panVel = 0; st.polarVel = 0; st.az = FRONT_AZ; st.panY = 0; st.bob = 0; st.polar = Math.PI / 2;
+    } else if (engaged) {
+      st.idle = false;
+      if (mountedRef.current) settleToFront(st, 2, 1600);          // present the model with a flourish
+      else { st.glide = null; st.az = FRONT_AZ; st.panY = 0; st.bob = 0; st.polar = Math.PI / 2; if (st.base) st.radius = st.base.radius0; }
+    } else {
+      st.idle = true; st.glide = null; st.rotVel = 0; st.panVel = 0; st.polarVel = 0; st.panY = 0; st.az = FRONT_AZ; st.polar = Math.PI / 2;
+    }
+    mountedRef.current = true;
   }, [centered, engaged]);
 
-  // keep the loop's label flag in sync
   useEffect(() => { if (three.current) three.current.labels = labels; }, [labels]);
+
+  // orbit mode: vertical drag tilts (view from any angle); leaving it re-levels the camera
+  useEffect(() => {
+    const st = three.current; if (!st) return;
+    st.free = freeOrbit;
+    if (!freeOrbit && Math.abs(st.polar - Math.PI / 2) > 1e-3) glideTo(st, st.az, st.panY, st.radius, 500);
+  }, [freeOrbit]);
 
   // a selection presents that body region; clearing it reframes the whole body
   useEffect(() => {
     const st = three.current;
-    if (!st || !st.frame) return;
+    if (!st || !st.base) return;
     const m = selected ? MUSCLES.find(x => x.id === selected) : null;
     if (m && m.ly != null) {
-      const t = Math.min(1, Math.max(0, (m.ly - LY_TOP) / (LY_BOT - LY_TOP)));
-      const y = st.frame.h * (1 - t);
-      st.move = { target: new THREE.Vector3(0, y, 0), pos: new THREE.Vector3(0, y, st.frame.h * 0.85) };
+      const t = clamp01((m.ly - LY_TOP) / (LY_BOT - LY_TOP));
+      const panY1 = st.base.h * (1 - t) - st.base.targetY0;
+      glideTo(st, nearestFront(st.az), panY1, st.base.h * 0.72, 700);
     } else {
-      st.move = { target: st.frame.target.clone(), pos: st.frame.pos.clone() };
+      glideTo(st, nearestFront(st.az), 0, st.base.radius0, 700);
     }
-    st.spinVel = 0;
   }, [selected]);
 
-  // ── camera controls ────────────────────────────────────────────────────────
-  const zoom = (factor: number) => {
-    const st = three.current; if (!st) return;
-    st.move = null;
-    const v = st.camera.position.clone().sub(st.controls.target);
-    let len = v.length() / factor;                                   // factor > 1 → closer
-    len = Math.max(st.controls.minDistance, Math.min(st.controls.maxDistance, len));
-    v.setLength(len);
-    st.camera.position.copy(st.controls.target).add(v);
-    st.controls.update();
-  };
-  const nudgeSpin = (dir: number) => {
-    const st = three.current; if (!st) return;
-    st.move = null;
-    st.spinVel = Math.max(-0.13, Math.min(0.13, st.spinVel + dir * 0.05));
-  };
-  const resetAll = () => {
-    setSelected(null); setHovered(null);
-    const st = three.current;
-    if (st?.frame) { st.move = { target: st.frame.target.clone(), pos: st.frame.pos.clone() }; st.spinVel = 0; }
-  };
+  // ── view controls ──────────────────────────────────────────────────────────
+  const zoom = (f: number) => { const st = three.current; if (!st) return; st.glide = null; st.radius = clampR(st.radius / f, st.base); };
+  const nudgeSpin = (dir: 1 | -1) => { const st = three.current; if (!st) return; st.glide = null; st.idle = false; st.bob = 0; st.rotVel = dir * NUDGE; };
+  const resetAll = () => { setSelected(null); setHovered(null); const st = three.current; if (st?.base) glideTo(st, nearestFront(st.az), 0, st.base.radius0, 700); };
 
   // ── selectors ───────────────────────────────────────────────────────────────
-  const pickSex = (s: "male" | "female") => {
-    if (s === sex) return;
-    setSex(s); setSelected(null); setHovered(null);
-  };
+  const pickSex = (s: "male" | "female") => { if (s === sex) return; setSex(s); setSelected(null); setHovered(null); };
   const pickCategory = (id: CategoryId) => { setCategory(id); setSelected(null); setHovered(null); };
 
   // ── workout builder ──────────────────────────────────────────────────────────
-  // a muscle click toggles workout membership, or selects/focuses it otherwise
   const tapMuscle = (m: MuscleId) => {
     if (workout) {
       setWorkoutSet(prev => { const next = new Set(prev); next.has(m) ? next.delete(m) : next.add(m); return next; });
@@ -264,7 +368,6 @@ export function BlenderBody() {
   };
   const sentTimer = useRef(0);
   useEffect(() => () => window.clearTimeout(sentTimer.current), []);
-  // finalize: write a dated list into the Task List store through its OWN loader
   const sendWorkout = (d: Date) => {
     if (workoutSet.size === 0) { setPickingDay(false); return; }
     const s = loadTasksState();
@@ -349,7 +452,7 @@ export function BlenderBody() {
         {MUSCLES.map(m => {
           const on = focus === m.id || (workout && workoutSet.has(m.id));
           return (
-            <button key={m.id} inert={muted}
+            <button key={m.id} inert={muted} title={m.label}
               onPointerEnter={() => setHovered(m.id)}
               onPointerLeave={() => setHovered(h => (h === m.id ? null : h))}
               onClick={() => tapMuscle(m.id)}
@@ -358,7 +461,7 @@ export function BlenderBody() {
             >
               <span className="w-4 h-4 flex items-center justify-center flex-shrink-0"
                 dangerouslySetInnerHTML={{ __html: MUSCLE_ICONS[m.id] }} />
-              {m.label}
+              <span className="w-7 text-center tracking-wide">{ABBR[m.id]}</span>
             </button>
           );
         })}
@@ -413,6 +516,13 @@ export function BlenderBody() {
 
       {/* ── View controls — right edge ── */}
       <CardSlot slot="right">
+        {/* orbit toggle — off = turntable (drag pans), on = free orbit (drag tilts to any angle) */}
+        <button inert={muted} onClick={() => setFreeOrbit(v => !v)} role="switch" aria-checked={freeOrbit}
+          title={freeOrbit ? "Orbit on — drag up/down to view from any angle" : "Orbit off — drag up/down pans (turntable)"}
+          className={`w-10 h-10 flex items-center justify-center rounded-full transition-colors ${CAPSULE} ${chrome} ${
+            freeOrbit ? "!bg-primary text-primary-foreground shadow-sm shadow-primary/30" : "text-muted-foreground/70 hover:text-foreground"}`}>
+          <Orbit className="w-4 h-4" />
+        </button>
         <div className="relative" inert={muted}>
           <div className={`flex flex-col items-center rounded-full overflow-hidden ${CAPSULE} ${chrome}`}>
             <Ctrl onClick={resetAll} title="Recenter"><Crosshair className="w-4 h-4" /></Ctrl>
