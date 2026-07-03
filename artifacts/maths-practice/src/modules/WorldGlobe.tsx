@@ -1,8 +1,8 @@
 // ─── World Globe ──────────────────────────────────────────────────────────────
-// A rotating tessellated WIREFRAME icosphere — the World module's 3D identity,
-// mirroring the Body module's viewer family (three.js wireframe, gentle auto-spin,
-// drag to orbit with momentum, wheel/pinch zoom, pauses when the card is parked).
-// The globe is procedural (in-code IcosahedronGeometry) — no loaded asset.
+// A rotating tessellated WIREFRAME icosphere — the World module's 3D identity.
+// ARCBALL / direct manipulation: dragging grabs the globe and turns it about the
+// axis perpendicular to the drag (any direction, no gimbal), with momentum on
+// release; a gentle auto-spin when idle. Wheel/pinch zoom; pauses when parked.
 import { useEffect, useRef, type ReactNode } from "react";
 import * as THREE from "three";
 import { ZoomIn, ZoomOut, Crosshair } from "lucide-react";
@@ -10,15 +10,16 @@ import { CardSlot, useCardCentered, useCardEngaged } from "@/components/CardSlot
 
 const CAPSULE = "bg-background/85 backdrop-blur-2xl border border-white/[0.07] shadow-[0_4px_24px_rgba(0,0,0,0.4)]";
 const R = 1;
-const AUTO_SPIN = 0.0032;   // rad/frame idle spin
-const DECAY = 0.94;         // drag-momentum decay
-const clampX = (v: number) => Math.max(-1.3, Math.min(1.3, v));   // don't tumble over the poles
+const AUTO_SPIN = 0.0032;   // rad/frame idle spin (about Y)
+const DECAY = 0.94;         // arcball-momentum decay
+const ROT_SPEED = 0.006;    // rad per px of drag
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const clampDist = (v: number) => Math.max(R * 1.7, Math.min(R * 8, v));
 
 type SceneState = {
   renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera;
-  globe: THREE.Mesh; raf: number; run: boolean; engaged: boolean;
-  velY: number; velX: number; dragging: boolean; dist: number;
+  globe: THREE.Mesh; raf: number; run: boolean;
+  momAxis: THREE.Vector3; momAngle: number; dragging: boolean; dist: number;
 };
 
 export function WorldGlobe() {
@@ -46,13 +47,15 @@ export function WorldGlobe() {
     const globe = new THREE.Mesh(geo, wire);
     scene.add(globe);
 
-    const st: SceneState = { renderer, scene, camera, globe, raf: 0, run: true, engaged: false, velY: 0, velX: 0, dragging: false, dist: R * 3.2 };
+    const st: SceneState = { renderer, scene, camera, globe, raf: 0, run: true, momAxis: new THREE.Vector3(0, 1, 0), momAngle: 0, dragging: false, dist: R * 3.2 };
     three.current = st;
 
     const resize = () => { const w = mount.clientWidth || 1, h = mount.clientHeight || 1; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); };
     resize();
     const ro = new ResizeObserver(resize); ro.observe(mount);
 
+    const q = new THREE.Quaternion();
+    const axis = new THREE.Vector3();
     const ptrs = new Map<number, [number, number]>();
     let last: { x: number; y: number } | null = null;
     let pinchD: number | null = null;
@@ -60,7 +63,7 @@ export function WorldGlobe() {
       ptrs.set(e.pointerId, [e.clientX, e.clientY]);
       try { dom.setPointerCapture(e.pointerId); } catch { /* gone */ }
       if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinchD = Math.hypot(a[0] - b[0], a[1] - b[1]); last = null; }
-      else { st.dragging = true; st.velX = 0; st.velY = 0; last = { x: e.clientX, y: e.clientY }; }
+      else { st.dragging = true; st.momAngle = 0; last = { x: e.clientX, y: e.clientY }; }
     };
     const onMove = (e: PointerEvent) => {
       if (!ptrs.has(e.pointerId)) return;
@@ -68,8 +71,13 @@ export function WorldGlobe() {
       if (ptrs.size >= 2 && pinchD) { const [a, b] = [...ptrs.values()]; const d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (d > 0) { st.dist = clampDist(st.dist * (pinchD / d)); pinchD = d; } return; }
       if (!last) return;
       const dx = e.clientX - last.x, dy = e.clientY - last.y; last = { x: e.clientX, y: e.clientY };
-      st.velY = dx * 0.006; st.velX = dy * 0.006;
-      globe.rotation.y += st.velY; globe.rotation.x = clampX(globe.rotation.x + st.velX);
+      const angle = Math.hypot(dx, dy) * ROT_SPEED;
+      if (angle > 1e-5) {
+        axis.set(dy, dx, 0).normalize();          // screen-perpendicular axis → surface follows the cursor
+        q.setFromAxisAngle(axis, angle);
+        globe.quaternion.premultiply(q);
+        st.momAxis.copy(axis); st.momAngle = angle;
+      }
     };
     const onUp = (e: PointerEvent) => { ptrs.delete(e.pointerId); if (ptrs.size < 2) pinchD = null; if (ptrs.size === 0) { last = null; st.dragging = false; } };
     const onWheel = (e: WheelEvent) => { e.preventDefault(); st.dist = clampDist(st.dist * Math.exp(e.deltaY * 0.0012)); };
@@ -81,11 +89,11 @@ export function WorldGlobe() {
       st.raf = requestAnimationFrame(loop);
       if (!st.run) return;
       if (!st.dragging) {
-        if (Math.abs(st.velY) > 0.0002 || Math.abs(st.velX) > 0.0002) {
-          globe.rotation.y += st.velY; globe.rotation.x = clampX(globe.rotation.x + st.velX);
-          st.velY *= DECAY; st.velX *= DECAY;
+        if (st.momAngle > 0.0002) {
+          q.setFromAxisAngle(st.momAxis, st.momAngle); globe.quaternion.premultiply(q);   // release momentum
+          st.momAngle *= DECAY;
         } else {
-          globe.rotation.y += AUTO_SPIN;   // idle auto-spin (also while engaged — a globe keeps turning)
+          q.setFromAxisAngle(Y_AXIS, AUTO_SPIN); globe.quaternion.premultiply(q);          // idle auto-spin
         }
       }
       camera.position.set(0, 0, st.dist); camera.lookAt(0, 0, 0);
@@ -103,10 +111,9 @@ export function WorldGlobe() {
   }, []);
 
   useEffect(() => { if (three.current) three.current.run = centered; }, [centered]);
-  useEffect(() => { if (three.current) three.current.engaged = engaged; }, [engaged]);
 
   const zoom = (f: number) => { const st = three.current; if (!st) return; st.dist = clampDist(st.dist / f); };
-  const recenter = () => { const st = three.current; if (!st) return; st.velX = 0; st.velY = 0; st.globe.rotation.x = 0; st.dist = R * 3.2; };
+  const recenter = () => { const st = three.current; if (!st) return; st.momAngle = 0; st.globe.quaternion.identity(); st.dist = R * 3.2; };
 
   return (
     <div className="relative h-full w-full select-none">

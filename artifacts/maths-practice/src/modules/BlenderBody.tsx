@@ -1,20 +1,23 @@
 // ─── Blender Body ─────────────────────────────────────────────────────────────
 // Loads the Blender-authored master anatomical asset (.glb) and renders it as
-// the OonlyOnee hollow wireframe on the dark card, driven by a CUSTOM turntable
-// controller that reproduces the SVG module's motion rules exactly:
-//   • horizontal drag spins the body; vertical drag pans it up/down
-//   • on release BOTH glide and decelerate on the same curve (vel *= 0.94/frame)
-//   • idle preview = a slow continuous turntable tour + a gentle bob
+// the OonlyOnee hollow wireframe on the dark card, driven by an ARCBALL /
+// direct-object-manipulation controller — you grab the body and turn it:
+//   • dragging spins the model about the axis PERPENDICULAR to the drag, by the
+//     drag length — so the grabbed surface follows the cursor in ANY direction
+//     (free tumble, no gimbal, no fixed axis)
+//   • on release the spin keeps its axis and decelerates on the same curve
+//     (angle *= 0.975/frame) — a long, smooth glide
+//   • idle preview = a slow continuous turntable tour about the vertical + a bob
 //   • engaging the card settles the body to the front on an easeOutQuart flourish
-//   • the spin buttons give a ~quarter-turn momentum push; a muscle focuses the
-//     camera on that body region on the same glide.
-// Full floating-capsule chrome (sex/category, muscle rail, Labels, workout
-// builder → Task List, view controls + live degrees, info panel, gesture cue).
-// The .glb lives in public/models, exported from blender/body model.
+//   • the spin buttons give a ~quarter-turn push about the vertical; a muscle
+//     frames that body region (front-on, zoomed) on the same glide.
+// The model sits in a holder pivot centred on its own mass-centre, so it rotates
+// in place. Full floating-capsule chrome (sex/category, muscle rail, Labels,
+// workout builder → Task List, view controls + live heading, info, gesture cue).
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { ZoomIn, ZoomOut, RotateCcw, RotateCw, Crosshair, Orbit, Hand, ChevronLeft, ChevronRight, ChevronUp, ChevronDown } from "lucide-react";
+import { ZoomIn, ZoomOut, RotateCcw, RotateCw, Crosshair, Hand, ChevronLeft, ChevronRight, ChevronUp, ChevronDown } from "lucide-react";
 import { CardSlot, useCardCentered, useCardEngaged } from "@/components/CardSlots";
 import { MUSCLES, MUSCLE_ICONS, type MuscleId } from "@/modules/anatomyData";
 import { loadState as loadTasksState } from "@/modules/ModuleTasks";
@@ -40,47 +43,45 @@ const ABBR: Record<MuscleId, string> = {
 // height fraction of the model so selecting one presents that body region
 const LY_TOP = 130, LY_BOT = 866;
 
-// motion constants — lifted verbatim from the SVG turntable so the feel matches
+// motion constants — the arcball keeps the SVG turntable's release feel
 const TAU = Math.PI * 2;
-const IDLE_SPEED = TAU / 14;    // rad/s — one tour every ~14s
+const IDLE_SPEED = TAU / 14;    // rad/s — one vertical tour every ~14s
 const BOB_HZ = 0.18;            // idle bob cycles/s
-const DECAY = 0.975;            // per-frame momentum decay (spin / pan / tilt) — higher = slower, smoother glide
-const SPIN_STOP = 0.0004;       // rad/frame — spin momentum cutoff
-const DRAG_K = 0.011;           // rad/px — horizontal drag → spin (~0.63°/px)
-const VEL_CAPTURE = 0.55;       // momentum seed = last frame's delta * this
-const NUDGE = 0.085;            // spin-button impulse (~quarter turn)
-const TILT_K = 0.009;          // rad/px — vertical drag → polar tilt (orbit mode)
-const POLAR_MIN = 0.14, POLAR_MAX = Math.PI - 0.14;   // keep off the poles (avoid the flip)
-const FOV = 35, FOV_HALF_TAN = Math.tan((FOV / 2) * Math.PI / 180);
-const FRONT_AZ = Math.PI;        // the écorché .glb presents its front at az = π (shown as 0°)
+const DECAY = 0.975;            // per-frame spin decay — higher = slower, smoother glide
+const MOM_STOP = 0.0004;        // rad/frame — momentum cutoff
+const ROT_SPEED = 0.011;        // rad/px of drag (~0.63°/px)
+const VEL_CAPTURE = 0.55;       // release momentum = last frame's angle * this
+const NUDGE = 0.085;            // spin-button impulse (~quarter turn), rad/frame
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
+const FRONT_YAW = Math.PI;      // the écorché .glb faces the fixed +Z camera after a π yaw
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 
-type Base = { h: number; targetY0: number; radius0: number };
-type Glide = { az0: number; az1: number; panY0: number; panY1: number; r0: number; r1: number; p0: number; p1: number; bob0: number; t0: number; dur: number };
+type Base = { h: number; radius0: number };
+type Glide = { q0: THREE.Quaternion; q1: THREE.Quaternion; r0: number; r1: number; f0: number; f1: number; bob0: number; spin: number; t0: number; dur: number };
 type SceneState = {
   renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera;
-  model: THREE.Group | null; raf: number; run: boolean;
+  holder: THREE.Group | null;   // arcball-rotated pivot (centred on the body's mass-centre)
+  model: THREE.Group | null;    // loaded gltf scene (kept for material swap / disposal)
+  raf: number; run: boolean;
   base: Base | null;
-  az: number; panY: number; radius: number; bob: number; polar: number;   // turntable + orbit state
-  rotVel: number; panVel: number; polarVel: number;                        // momentum (spin / pan / tilt)
-  idle: boolean; dragging: boolean; free: boolean;                         // free = orbit (tilt) mode
+  radius: number; focusY: number; bob: number;          // camera distance + look-target height + idle bob
+  momAxis: THREE.Vector3; momAngle: number;              // arcball release momentum (axis + rad/frame)
+  idle: boolean; dragging: boolean;
   glide: Glide | null;
   labels: boolean;
 };
 
-const clampPan = (v: number, base: Base | null) => { const m = base ? base.h * 0.55 : 1; return Math.max(-m, Math.min(m, v)); };
 const clampR = (v: number, base: Base | null) => { const mn = base ? base.h * 0.45 : 0.5, mx = base ? base.h * 3.5 : 20; return Math.max(mn, Math.min(mx, v)); };
-const clampPolar = (v: number) => Math.max(POLAR_MIN, Math.min(POLAR_MAX, v));
-const nearestFront = (az: number) => Math.round((az - FRONT_AZ) / TAU) * TAU + FRONT_AZ;   // closest front orientation
-function glideTo(st: SceneState, az1: number, panY1: number, r1: number, dur: number, polar1 = Math.PI / 2) {
-  st.glide = { az0: st.az, az1, panY0: st.panY, panY1, r0: st.radius, r1, p0: st.polar, p1: polar1, bob0: st.bob, t0: performance.now(), dur };
-  st.idle = false; st.rotVel = 0; st.panVel = 0; st.polarVel = 0;
-}
-function settleToFront(st: SceneState, extraTurns: number, dur: number) {
-  const forward = (((FRONT_AZ - st.az) % TAU) + TAU) % TAU;      // spin FORWARD into the next front
-  const az1 = st.az + forward + TAU * extraTurns;
-  glideTo(st, az1, 0, st.base ? st.base.radius0 : st.radius, dur);
+const FRONT_Q = new THREE.Quaternion().setFromAxisAngle(Y_AXIS, FRONT_YAW);   // "facing the camera" orientation
+
+function glideTo(st: SceneState, q1: THREE.Quaternion, r1: number, f1: number, dur: number, spin = 0) {
+  st.glide = {
+    q0: st.holder ? st.holder.quaternion.clone() : new THREE.Quaternion(),
+    q1: q1.clone(), r0: st.radius, r1, f0: st.focusY, f1, bob0: st.bob, spin,
+    t0: performance.now(), dur,
+  };
+  st.idle = false; st.momAngle = 0;
 }
 
 export function BlenderBody() {
@@ -96,7 +97,6 @@ export function BlenderBody() {
   const [hovered, setHovered] = useState<MuscleId | null>(null);
   const [selected, setSelected] = useState<MuscleId | null>(null);
   const [labels, setLabels] = useState(false);
-  const [freeOrbit, setFreeOrbit] = useState(false);
   const [workout, setWorkout] = useState(false);
   const [workoutSet, setWorkoutSet] = useState<Set<MuscleId>>(new Set());
   const [pickingDay, setPickingDay] = useState(false);
@@ -108,7 +108,7 @@ export function BlenderBody() {
   const muted = !engaged;
   const chrome = engaged ? "" : "pointer-events-none";
 
-  // ── set up renderer / scene / camera + the turntable loop (once) ────────────
+  // ── set up renderer / scene / camera + the arcball loop (once) ───────────────
   useEffect(() => {
     const mount = mountRef.current;
     if (!mount) return;
@@ -121,12 +121,13 @@ export function BlenderBody() {
     dom.style.touchAction = "none"; dom.style.cursor = "grab";
 
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(FOV, 1, 0.01, 100);
+    const camera = new THREE.PerspectiveCamera(35, 1, 0.01, 100);
 
     const st: SceneState = {
-      renderer, scene, camera, model: null, raf: 0, run: true,
-      base: null, az: FRONT_AZ, panY: 0, radius: 3, bob: 0, polar: Math.PI / 2,
-      rotVel: 0, panVel: 0, polarVel: 0, idle: true, dragging: false, free: false, glide: null, labels: false,
+      renderer, scene, camera, holder: null, model: null, raf: 0, run: true,
+      base: null, radius: 3, focusY: 0, bob: 0,
+      momAxis: new THREE.Vector3(0, 1, 0), momAngle: 0,
+      idle: true, dragging: false, glide: null, labels: false,
     };
     three.current = st;
 
@@ -139,20 +140,21 @@ export function BlenderBody() {
     const ro = new ResizeObserver(resize); ro.observe(mount);
 
     const compose = () => {
-      const yy = (st.base ? st.base.targetY0 : 0.95) + st.panY + st.bob;
-      const sinP = Math.sin(st.polar), cosP = Math.cos(st.polar);   // polar = PI/2 → level turntable
-      camera.position.set(st.radius * sinP * Math.sin(st.az), yy + st.radius * cosP, st.radius * sinP * Math.cos(st.az));
+      const fy = st.focusY + st.bob;                 // camera looks here; model rotates in place
+      camera.position.set(0, fy, st.radius);
       camera.up.set(0, 1, 0);
-      camera.lookAt(0, yy, 0);
+      camera.lookAt(0, fy, 0);
     };
 
-    // ── custom turntable input (replaces OrbitControls) ──────────────────────
+    // ── arcball input (direct object manipulation) ───────────────────────────
+    const dQuat = new THREE.Quaternion();
+    const axis = new THREE.Vector3();
     const ptrs = new Map<number, [number, number]>();
-    let drag: { x: number; y: number; az: number; panY: number; polar: number; panK: number } | null = null;
+    let last: { x: number; y: number } | null = null;
     let pinchD: number | null = null;
     let lastTap = 0;
 
-    const doReset = () => { setSelected(null); setHovered(null); glideTo(st, nearestFront(st.az), 0, st.base ? st.base.radius0 : st.radius, 700); };
+    const doReset = () => { setSelected(null); setHovered(null); glideTo(st, FRONT_Q, st.base ? st.base.radius0 : st.radius, 0, 700); };
 
     const onDown = (e: PointerEvent) => {
       ptrs.set(e.pointerId, [e.clientX, e.clientY]);
@@ -160,14 +162,11 @@ export function BlenderBody() {
       if (ptrs.size === 1 && now - lastTap < 280) { lastTap = now; doReset(); return; }   // double-tap → recenter
       lastTap = now;
       try { dom.setPointerCapture(e.pointerId); } catch { /* gone */ }
-      st.glide = null; st.idle = false; st.rotVel = 0; st.panVel = 0; st.bob = 0;   // grab a moving body
+      st.glide = null; st.idle = false; st.momAngle = 0; st.bob = 0;   // grab a moving body
       if (ptrs.size === 2) {
-        const [a, b] = [...ptrs.values()]; pinchD = Math.hypot(a[0] - b[0], a[1] - b[1]); drag = null; st.dragging = true;
+        const [a, b] = [...ptrs.values()]; pinchD = Math.hypot(a[0] - b[0], a[1] - b[1]); last = null; st.dragging = true;
       } else {
-        st.dragging = true;
-        const visH = 2 * st.radius * FOV_HALF_TAN;                 // world height across the viewport
-        const panK = visH / (mount.clientHeight || 1);            // 1:1 vertical drag
-        drag = { x: e.clientX, y: e.clientY, az: st.az, panY: st.panY, polar: st.polar, panK };
+        st.dragging = true; last = { x: e.clientX, y: e.clientY };
       }
     };
     const onMove = (e: PointerEvent) => {
@@ -178,25 +177,20 @@ export function BlenderBody() {
         if (d > 0) { st.radius = clampR(st.radius * (pinchD / d), st.base); pinchD = d; }
         return;
       }
-      if (!drag) return;
-      const hSign = st.free ? -1 : 1;                             // orbit inverts horizontal too
-      const naz = drag.az + (e.clientX - drag.x) * DRAG_K * hSign; // horizontal → spin
-      st.rotVel = (naz - st.az) * VEL_CAPTURE;                     // momentum source
-      st.az = naz;
-      if (st.free) {                                              // orbit → vertical drag TILTS (any angle, inverted)
-        const nP = clampPolar(drag.polar - (e.clientY - drag.y) * TILT_K);
-        st.polarVel = (nP - st.polar) * VEL_CAPTURE;              // same momentum capture as the spin
-        st.polar = nP;
-      } else {                                                    // turntable → vertical drag PANS
-        const npanY = clampPan(drag.panY + (e.clientY - drag.y) * drag.panK, st.base);
-        st.panVel = (npanY - st.panY) * VEL_CAPTURE;
-        st.panY = npanY;
+      if (!last || !st.holder) return;
+      const dx = e.clientX - last.x, dy = e.clientY - last.y; last = { x: e.clientX, y: e.clientY };
+      const angle = Math.hypot(dx, dy) * ROT_SPEED;
+      if (angle > 1e-6) {
+        axis.set(dy, dx, 0).normalize();                          // screen-perpendicular → grabbed point follows cursor
+        dQuat.setFromAxisAngle(axis, angle);
+        st.holder.quaternion.premultiply(dQuat);
+        st.momAxis.copy(axis); st.momAngle = angle * VEL_CAPTURE;  // seed release momentum
       }
     };
     const onUp = (e: PointerEvent) => {
       ptrs.delete(e.pointerId);
       if (ptrs.size < 2) pinchD = null;
-      if (ptrs.size === 0) { drag = null; st.dragging = false; }   // release → momentum glide (loop)
+      if (ptrs.size === 0) { last = null; st.dragging = false; }   // release → momentum glide (loop)
     };
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
@@ -209,17 +203,17 @@ export function BlenderBody() {
     dom.addEventListener("pointercancel", onUp);
     dom.addEventListener("wheel", onWheel, { passive: false });
 
-    // ── labels projection ────────────────────────────────────────────────────
+    // ── labels projection (anchors ride the body as it tumbles) ──────────────
     const projV = new THREE.Vector3();
     const updateLabels = () => {
-      const b = st.base; if (!b) return;
+      const b = st.base, holder = st.holder; if (!b || !holder) return;
       const w = mount.clientWidth, h = mount.clientHeight;
       for (const m of MUSCLES) {
         const el = labelRefs.current[m.id];
         if (!el) continue;
         if (m.ly == null) { el.style.display = "none"; continue; }
         const t = clamp01((m.ly - LY_TOP) / (LY_BOT - LY_TOP));
-        projV.set(0, b.h * (1 - t), 0).project(camera);
+        projV.set(0, b.h * (0.5 - t), 0).applyQuaternion(holder.quaternion).project(camera);   // point on the spine, rotated
         if (projV.z > 1) { el.style.display = "none"; continue; }
         el.style.display = "";
         el.style.transform = `translate(${((projV.x * 0.5 + 0.5) * w).toFixed(1)}px, ${((-projV.y * 0.5 + 0.5) * h).toFixed(1)}px)`;
@@ -227,39 +221,42 @@ export function BlenderBody() {
     };
 
     // ── the loop ─────────────────────────────────────────────────────────────
-    let last = performance.now(), phase = 0;
+    const relQ = new THREE.Quaternion(), euler = new THREE.Euler();
+    const stepQ = new THREE.Quaternion();
+    let last2 = performance.now(), phase = 0;
     const loop = () => {
       st.raf = requestAnimationFrame(loop);
       const now = performance.now();
-      if (!st.run) { last = now; return; }                         // parked → paused
-      const dt = Math.min(0.05, (now - last) / 1000); last = now;
+      if (!st.run) { last2 = now; return; }                        // parked → paused
+      const dt = Math.min(0.05, (now - last2) / 1000); last2 = now;
+      const holder = st.holder;
       const bobAmp = st.base ? st.base.h * 0.008 : 0.014;
-      const panStop = st.base ? st.base.h * 0.00005 : 0.00005;
-      if (st.glide) {                                              // settle / focus / recenter / level
-        const g = st.glide;
-        const t = Math.min(1, (now - g.t0) / g.dur), e = 1 - (1 - t) ** 4;   // easeOutQuart
-        st.az = g.az0 + (g.az1 - g.az0) * e;
-        st.panY = g.panY0 + (g.panY1 - g.panY0) * e;
-        st.radius = g.r0 + (g.r1 - g.r0) * e;
-        st.polar = g.p0 + (g.p1 - g.p0) * e;
-        st.bob = g.bob0 * (1 - e);
-        if (t >= 1) st.glide = null;
-      } else if (st.idle) {                                        // preview tour + bob
-        st.az += IDLE_SPEED * dt;
-        phase += dt; st.bob = Math.sin(phase * BOB_HZ * TAU) * bobAmp;
-      } else if (!st.dragging && (st.rotVel || st.panVel || st.polarVel)) {   // momentum glide (spin + pan/tilt)
-        st.rotVel *= DECAY; st.panVel *= DECAY; st.polarVel *= DECAY;
-        const spinning = Math.abs(st.rotVel) >= SPIN_STOP;
-        const panning = Math.abs(st.panVel) >= panStop;
-        const tilting = Math.abs(st.polarVel) >= SPIN_STOP;
-        if (spinning) st.az += st.rotVel;
-        if (panning) { const np = clampPan(st.panY + st.panVel, st.base); if (np === st.panY) st.panVel = 0; st.panY = np; }
-        if (tilting) { const np = clampPolar(st.polar + st.polarVel); if (np === st.polar) st.polarVel = 0; st.polar = np; }
-        if (!spinning && !panning && !tilting) { st.rotVel = 0; st.panVel = 0; st.polarVel = 0; }
+      if (holder) {
+        if (st.glide) {                                            // settle / focus / recenter flourish
+          const g = st.glide;
+          const t = Math.min(1, (now - g.t0) / g.dur), e = 1 - (1 - t) ** 4;   // easeOutQuart
+          holder.quaternion.copy(g.q0).slerp(g.q1, e);
+          if (g.spin) holder.quaternion.premultiply(stepQ.setFromAxisAngle(Y_AXIS, g.spin * TAU * e));   // flourish turns unwind onto the target
+          st.radius = g.r0 + (g.r1 - g.r0) * e;
+          st.focusY = g.f0 + (g.f1 - g.f0) * e;
+          st.bob = g.bob0 * (1 - e);
+          if (t >= 1) st.glide = null;
+        } else if (st.idle) {                                      // preview tour + bob
+          holder.quaternion.premultiply(stepQ.setFromAxisAngle(Y_AXIS, IDLE_SPEED * dt));
+          phase += dt; st.bob = Math.sin(phase * BOB_HZ * TAU) * bobAmp;
+        } else if (!st.dragging && st.momAngle > 0) {              // release momentum glide
+          st.momAngle *= DECAY;
+          if (st.momAngle < MOM_STOP) st.momAngle = 0;
+          else holder.quaternion.premultiply(stepQ.setFromAxisAngle(st.momAxis, st.momAngle));
+        }
       }
       compose();
       renderer.render(scene, camera);
-      if (degRef.current) degRef.current.textContent = `${Math.round((((st.az - FRONT_AZ) * 180 / Math.PI) % 360 + 360) % 360)}°`;
+      if (degRef.current && holder) {
+        relQ.copy(FRONT_Q).invert().premultiply(holder.quaternion);   // heading relative to front
+        euler.setFromQuaternion(relQ, "YXZ");
+        degRef.current.textContent = `${Math.round(((euler.y * 180 / Math.PI) % 360 + 360) % 360)}°`;
+      }
       if (st.labels) updateLabels();
     };
     loop();
@@ -293,67 +290,64 @@ export function BlenderBody() {
     let cancelled = false;
     loader.load(url(MODELS[sex]), (gltf) => {
       if (cancelled) return;
-      if (st.model) st.scene.remove(st.model);
+      if (st.holder) st.scene.remove(st.holder);
       const model = gltf.scene;
       const wire = new THREE.MeshBasicMaterial({ color: 0xd6d2ff, wireframe: true, transparent: true, opacity: 0.85 });
       model.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.material = wire; });
       const box = new THREE.Box3().setFromObject(model);
       const cc = box.getCenter(new THREE.Vector3());
-      model.position.x -= cc.x; model.position.z -= cc.z; model.position.y -= box.min.y;   // feet on the ground, centred
-      st.scene.add(model);
-      st.model = model;
+      model.position.set(-cc.x, -cc.y, -cc.z);        // centre the mass on the holder's origin → rotates in place
+      const holder = new THREE.Group();
+      holder.quaternion.copy(FRONT_Q);                // start facing the camera
+      holder.add(model);
+      st.scene.add(holder);
+      st.holder = holder; st.model = model;
       const h = box.max.y - box.min.y;
-      st.base = { h, targetY0: h * 0.5, radius0: h * 1.15 };
-      st.panY = 0; st.bob = 0; st.radius = h * 1.15; st.polar = Math.PI / 2; st.rotVel = 0; st.panVel = 0; st.polarVel = 0; st.glide = null;
+      st.base = { h, radius0: h * 1.15 };
+      st.radius = h * 1.15; st.focusY = 0; st.bob = 0; st.momAngle = 0; st.glide = null;
       setLoading(false);
     }, undefined, () => setLoading(false));
     return () => { cancelled = true; };
   }, [sex]);
 
-  // ── engagement state machine (mirrors the SVG module) ──────────────────────
-  //   parked  → frozen at the front · preview → idle tour · engaged → settle+hold
+  // ── engagement state machine ───────────────────────────────────────────────
+  //   parked → frozen at the front · preview → idle tour · engaged → settle+hold
   useEffect(() => {
     const st = three.current; if (!st) return;
     st.run = centered;
+    const front = () => { if (st.holder) st.holder.quaternion.copy(FRONT_Q); st.glide = null; st.momAngle = 0; st.focusY = 0; st.bob = 0; if (st.base) st.radius = st.base.radius0; };
     if (!centered) {
-      st.idle = false; st.glide = null; st.rotVel = 0; st.panVel = 0; st.polarVel = 0; st.az = FRONT_AZ; st.panY = 0; st.bob = 0; st.polar = Math.PI / 2;
+      st.idle = false; front();
     } else if (engaged) {
       st.idle = false;
-      if (mountedRef.current) settleToFront(st, 2, 1600);          // present the model with a flourish
-      else { st.glide = null; st.az = FRONT_AZ; st.panY = 0; st.bob = 0; st.polar = Math.PI / 2; if (st.base) st.radius = st.base.radius0; }
+      if (mountedRef.current && st.holder) glideTo(st, FRONT_Q, st.base ? st.base.radius0 : st.radius, 0, 1600, 2);   // present with a 2-turn flourish
+      else front();
     } else {
-      st.idle = true; st.glide = null; st.rotVel = 0; st.panVel = 0; st.polarVel = 0; st.panY = 0; st.az = FRONT_AZ; st.polar = Math.PI / 2;
+      st.idle = true; front();
     }
     mountedRef.current = true;
   }, [centered, engaged]);
 
   useEffect(() => { if (three.current) three.current.labels = labels; }, [labels]);
 
-  // orbit mode: vertical drag tilts (view from any angle); leaving it re-levels the camera
-  useEffect(() => {
-    const st = three.current; if (!st) return;
-    st.free = freeOrbit;
-    if (!freeOrbit && Math.abs(st.polar - Math.PI / 2) > 1e-3) glideTo(st, st.az, st.panY, st.radius, 500);
-  }, [freeOrbit]);
-
-  // a selection presents that body region; clearing it reframes the whole body
+  // a selection frames that body region front-on; clearing it reframes the whole body
   useEffect(() => {
     const st = three.current;
     if (!st || !st.base) return;
     const m = selected ? MUSCLES.find(x => x.id === selected) : null;
     if (m && m.ly != null) {
       const t = clamp01((m.ly - LY_TOP) / (LY_BOT - LY_TOP));
-      const panY1 = st.base.h * (1 - t) - st.base.targetY0;
-      glideTo(st, nearestFront(st.az), panY1, st.base.h * 0.72, 700);
+      const focusY1 = st.base.h * (0.5 - t);          // frame the region at screen centre
+      glideTo(st, FRONT_Q, st.base.h * 0.72, focusY1, 700);
     } else {
-      glideTo(st, nearestFront(st.az), 0, st.base.radius0, 700);
+      glideTo(st, FRONT_Q, st.base.radius0, 0, 700);
     }
   }, [selected]);
 
   // ── view controls ──────────────────────────────────────────────────────────
   const zoom = (f: number) => { const st = three.current; if (!st) return; st.glide = null; st.radius = clampR(st.radius / f, st.base); };
-  const nudgeSpin = (dir: 1 | -1) => { const st = three.current; if (!st) return; st.glide = null; st.idle = false; st.bob = 0; st.rotVel = dir * NUDGE; };
-  const resetAll = () => { setSelected(null); setHovered(null); const st = three.current; if (st?.base) glideTo(st, nearestFront(st.az), 0, st.base.radius0, 700); };
+  const nudgeSpin = (dir: 1 | -1) => { const st = three.current; if (!st) return; st.glide = null; st.idle = false; st.bob = 0; st.momAxis.set(0, dir, 0); st.momAngle = NUDGE; };
+  const resetAll = () => { setSelected(null); setHovered(null); const st = three.current; if (st?.base) glideTo(st, FRONT_Q, st.base.radius0, 0, 700); };
 
   // ── selectors ───────────────────────────────────────────────────────────────
   const pickSex = (s: "male" | "female") => { if (s === sex) return; setSex(s); setSelected(null); setHovered(null); };
@@ -529,13 +523,6 @@ export function BlenderBody() {
             className={`absolute left-full top-0 ml-2 h-8 px-2.5 flex items-center rounded-full text-[10px] font-mono tabular-nums pointer-events-none ${CAPSULE}`}
             style={{ color: "rgba(255,255,255,0.55)" }}>0°</span>
         </div>
-        {/* orbit toggle — below the controls · off = turntable (drag pans), on = free orbit (drag tilts to any angle) */}
-        <button inert={muted} onClick={() => setFreeOrbit(v => !v)} role="switch" aria-checked={freeOrbit}
-          title={freeOrbit ? "Orbit on — drag up/down to view from any angle" : "Orbit off — drag up/down pans (turntable)"}
-          className={`w-10 h-10 flex items-center justify-center rounded-full transition-colors ${CAPSULE} ${chrome} ${
-            freeOrbit ? "!bg-primary text-primary-foreground shadow-sm shadow-primary/30" : "text-muted-foreground/70 hover:text-foreground"}`}>
-          <Orbit className="w-4 h-4" />
-        </button>
       </CardSlot>
 
       {/* Info panel — while a muscle is highlighted */}
@@ -547,7 +534,7 @@ export function BlenderBody() {
         </div>
       )}
 
-      {/* preview gesture — a swaying hand ringed by chevrons: swipe, grab, pan up/down */}
+      {/* preview gesture — a swaying hand ringed by chevrons: grab and turn any direction */}
       {!engaged && (
         <div className="pointer-events-none absolute bottom-7 inset-x-0 flex flex-col items-center gap-0.5" style={{ color: "rgba(255,255,255,0.38)" }}>
           <ChevronUp className="w-3.5 h-3.5 bb-cue-v" />
