@@ -15,7 +15,7 @@ import { RSVPProvider, useRSVP } from "@/contexts/RSVPContext";
 import { HintContext } from "@/contexts/HintContext";
 import { logActivity } from "@/lib/activityLog";
 import { onRequestOpenSettings } from "@/lib/settingsEvents";
-import { getDevMode, setDevMode, onDevModeChange, getNormalVisuals, setNormalVisuals, onNormalVisualsChange, getNavSteep, setNavSteep, onNavSteepChange, NAV_STEEP_MIN, NAV_STEEP_MAX } from "@/lib/devMode";
+import { getDevMode, setDevMode, onDevModeChange, getNormalVisuals, setNormalVisuals, onNormalVisualsChange, getNavSteep, setNavSteep, onNavSteepChange, NAV_STEEP_MIN, NAV_STEEP_MAX, CAPSULE_COLLAPSE_MS, getCapsuleSelectMode, setCapsuleSelectMode, onCapsuleSelectModeChange, isCapsuleCollapseEnabled, toggleCapsuleCollapse, onCapsuleCollapseChange } from "@/lib/devMode";
 import { DevMarkup } from "@/components/DevMarkup";
 import { TimeCapsule } from "@/components/TimeCapsule";
 import { CursorDot } from "@/components/CursorDot";
@@ -159,7 +159,12 @@ function SegOpt({ value, current, onSet, label }: {
 // A collapsible SETTING capsule — every multi-option setting uses this (dev + normal),
 // for a consistent language. Collapsed: name + current value. Click → expands vertically
 // to reveal the options as nested capsules; selecting one updates + collapses.
-function CapsuleSetting({ label, hint, options, value, onSelect, disabled }: {
+//   AUTO-COLLAPSE: once expanded, a multi-option capsule resets to its compact form
+//   after CAPSULE_COLLAPSE_MS — a rim fill creeps around it as the timer runs; hovering
+//   the capsule pauses it (so you are never rushed while choosing). Which capsules this
+//   applies to is configurable in the developer "capsule collapse selection" mode.
+function CapsuleSetting({ id, label, hint, options, value, onSelect, disabled }: {
+  id?: string;
   label: string;
   hint?: string;
   options: { value: string; label: string }[];
@@ -168,19 +173,67 @@ function CapsuleSetting({ label, hint, options, value, onSelect, disabled }: {
   disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const [hover, setHover] = useState(false);
   const current = options.find(o => o.value === value);
+  const multi = options.length > 1;
+
+  // Developer "capsule collapse selection" mode + this capsule's membership (live).
+  const [selectMode, setSelectMode] = useState(getCapsuleSelectMode);
+  const [collapseOn, setCollapseOn] = useState(() => (id ? isCapsuleCollapseEnabled(id) : true));
+  useEffect(() => onCapsuleSelectModeChange(setSelectMode), []);
+  useEffect(() => onCapsuleCollapseChange(() => setCollapseOn(id ? isCapsuleCollapseEnabled(id) : true)), [id]);
+  const selecting = selectMode && multi && !!id;                 // this capsule is a selection TARGET right now
+  const timerable = multi && collapseOn && !selecting;           // eligible to auto-collapse
+
+  // Auto-collapse timer — runs while expanded and un-hovered; the rim fill (below) is
+  // keyed off `rimCycle` so it restarts from empty each time the countdown (re)starts.
+  const [rimCycle, setRimCycle] = useState(0);
+  const collapseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (collapseTimer.current) { clearTimeout(collapseTimer.current); collapseTimer.current = null; }
+    if (open && timerable && !hover) {
+      setRimCycle(c => c + 1);
+      collapseTimer.current = setTimeout(() => setOpen(false), CAPSULE_COLLAPSE_MS);
+    }
+    return () => { if (collapseTimer.current) { clearTimeout(collapseTimer.current); collapseTimer.current = null; } };
+  }, [open, timerable, hover]);
+
+  const headClick = () => {
+    if (selecting) { toggleCapsuleCollapse(id!); return; }        // toggle membership, do NOT expand
+    setOpen(o => !o);
+  };
+
   return (
-    <div className={`px-1 py-1 ${disabled ? "opacity-40 pointer-events-none" : ""}`}>
-      <button type="button" onClick={() => setOpen(o => !o)}
-        className="w-full flex items-center justify-between gap-3 py-2 px-3 rounded-xl bg-secondary/40 hover:bg-secondary/60 transition-colors">
-        <span className="text-xs font-semibold font-mono text-muted-foreground">{label}</span>
-        <span className="flex items-center gap-1.5 text-[11px] font-mono text-foreground/90 whitespace-nowrap">
-          {current?.label ?? value}
-          <span className={`inline-block text-[9px] text-muted-foreground/60 transition-transform duration-200 ${open ? "rotate-180" : ""}`}>▾</span>
+    <div className={`px-1 py-1 ${disabled ? "opacity-40 pointer-events-none" : ""}`}
+      onPointerEnter={() => setHover(true)} onPointerLeave={() => setHover(false)}>
+      <button type="button" onClick={headClick}
+        aria-pressed={selecting ? collapseOn : undefined}
+        className={`relative w-full flex items-center justify-between gap-3 py-2 px-3 rounded-xl transition-colors ${
+          selecting
+            ? (collapseOn
+                ? "bg-[hsl(160_100%_45%)]/12 ring-1 ring-[hsl(160_100%_45%)]/70"
+                : "bg-secondary/40 ring-1 ring-white/10")
+            : "bg-secondary/40 hover:bg-secondary/60"}`}>
+        {/* rim fill — a purple outline that closes around the capsule as the auto-collapse timer runs */}
+        {open && timerable && !hover && (
+          <svg key={rimCycle} className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden>
+            <motion.rect
+              x="1%" y="6%" width="98%" height="88%" rx="12" pathLength={1}
+              fill="none" stroke="hsl(260 100% 72% / 0.7)" strokeWidth={1.5} strokeLinecap="round"
+              initial={{ pathLength: 0 }} animate={{ pathLength: 1 }}
+              transition={{ duration: CAPSULE_COLLAPSE_MS / 1000, ease: "linear" }} />
+          </svg>
+        )}
+        <span className="relative text-xs font-semibold font-mono text-muted-foreground">{label}</span>
+        <span className="relative flex items-center gap-1.5 text-[11px] font-mono text-foreground/90 whitespace-nowrap">
+          {selecting ? (collapseOn ? "auto-collapse" : "stays open") : (current?.label ?? value)}
+          {selecting
+            ? <span className={`inline-block w-2 h-2 rounded-full ${collapseOn ? "bg-[hsl(160_100%_45%)]" : "bg-muted-foreground/40"}`} />
+            : <span className={`inline-block text-[9px] text-muted-foreground/60 transition-transform duration-200 ${open ? "rotate-180" : ""}`}>▾</span>}
         </span>
       </button>
       <AnimatePresence initial={false}>
-        {open && (
+        {open && !selecting && (
           <motion.div key="opts" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }}
             transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }} className="overflow-hidden">
             <div className="flex flex-col gap-1 pt-1 pl-3">
@@ -244,11 +297,11 @@ function SettingsRSVPSection({ rowClass, selectClass }: { rowClass: string; sele
             className="overflow-hidden"
           >
             <div className="flex flex-col gap-1 pt-1 pb-0.5">
-              <CapsuleSetting label="Speed" hint="Words per minute" value={String(wpm)} disabled={!enabled}
+              <CapsuleSetting id="rsvp-speed" label="Speed" hint="Words per minute" value={String(wpm)} disabled={!enabled}
                 onSelect={v => setWpm(Number(v))} options={WPM_OPTIONS.map(v => ({ value: String(v), label: `${v} wpm` }))} />
-              <CapsuleSetting label="Display" hint="Words shown at once" value={String(chunkSize)} disabled={!enabled}
+              <CapsuleSetting id="rsvp-display" label="Display" hint="Words shown at once" value={String(chunkSize)} disabled={!enabled}
                 onSelect={v => setChunkSize(Number(v))} options={CHUNK_OPTIONS.map(v => ({ value: String(v), label: `${v} ${v === 1 ? "word" : "words"}` }))} />
-              <CapsuleSetting label="Pivot" hint="Anchor on the first letter, or pinned in the middle" value={pivotAlign} disabled={!enabled}
+              <CapsuleSetting id="rsvp-pivot" label="Pivot" hint="Anchor on the first letter, or pinned in the middle" value={pivotAlign} disabled={!enabled}
                 onSelect={v => setPivotAlign(v as "left" | "center")} options={[{ value: "left", label: "Left" }, { value: "center", label: "Middle" }]} />
               <div className={`flex items-center justify-between gap-4 py-2.5 px-3 rounded-lg transition-all duration-300 opacity-40 hover:opacity-80 ${enabled && introEnabled ? "shadow-[0_0_10px_2px] shadow-primary/20 ring-1 ring-primary/25" : ""}`}>
                 <div className="flex flex-col gap-0.5">
@@ -264,7 +317,7 @@ function SettingsRSVPSection({ rowClass, selectClass }: { rowClass: string; sele
                 </div>
                 <PillToggle value={flashEnabled} onChange={setFlashEnabled} disabled={!enabled} />
               </div>
-              <CapsuleSetting label="Duration" hint="Reading time before flash" value={String(introDuration)}
+              <CapsuleSetting id="rsvp-duration" label="Duration" hint="Reading time before flash" value={String(introDuration)}
                 disabled={!enabled || !introEnabled || !flashEnabled}
                 onSelect={v => setIntroDuration(Number(v))} options={DURATION_OPTIONS.map(v => ({ value: String(v), label: `${v}s` }))} />
             </div>
@@ -375,7 +428,13 @@ function SettingsPanel({
   };
 
   const [devMode, setDevModeState] = useState(getDevMode);
-  const toggleDevMode = () => { const v = !devMode; setDevModeState(v); setDevMode(v); };
+  // Capsule collapse selection (dev) — choose which multi-option capsules auto-collapse
+  const [capsuleSelect, setCapsuleSelectState] = useState(getCapsuleSelectMode);
+  const toggleCapsuleSelect = () => { const v = !capsuleSelect; setCapsuleSelectState(v); setCapsuleSelectMode(v); };
+  const toggleDevMode = () => {
+    const v = !devMode; setDevModeState(v); setDevMode(v);
+    if (!v && capsuleSelect) { setCapsuleSelectState(false); setCapsuleSelectMode(false); }   // leaving dev exits selection mode
+  };
   // dev sub-setting — normal-mode presentation with the dev tools still open
   const [normalVisuals, setNormalVisualsState] = useState(getNormalVisuals);
   const toggleNormalVisuals = () => { const v = !normalVisuals; setNormalVisualsState(v); setNormalVisuals(v); };
@@ -495,7 +554,7 @@ function SettingsPanel({
         <div className="border-t border-border/40 my-1" />
 
         {/* Nav position */}
-        <CapsuleSetting label="Nav position" value={navPosition} onSelect={v => setNavPosition(v as NavPosition)}
+        <CapsuleSetting id="nav-position" label="Nav position" value={navPosition} onSelect={v => setNavPosition(v as NavPosition)}
           options={[{ value: "bottom", label: "Bottom" }, { value: "top", label: "Top" }, { value: "left", label: "Left" }, { value: "right", label: "Right" }]} />
 
         <div className="border-t border-border/40 my-1" />
@@ -517,13 +576,22 @@ function SettingsPanel({
                 onChange={e => changeNavSteep(parseFloat(e.target.value))}
                 className="w-full accent-primary cursor-pointer" />
             </div>
+            {/* Capsule collapse selection — pick which multi-option capsules auto-collapse */}
+            <ToggleRow label="Capsule collapse selection"
+              hint="Click a multi-option capsule to toggle whether it auto-collapses"
+              checked={capsuleSelect} onToggle={toggleCapsuleSelect} />
+            {capsuleSelect && (
+              <span className="block px-3 -mt-1 pb-1 text-[10px] text-muted-foreground/50">
+                <span className="text-[hsl(160_100%_45%)] font-semibold">Green</span> capsules reset after a timer — tap one to exclude it.
+              </span>
+            )}
           </>
         )}
 
         <div className="border-t border-border/40 my-1" />
 
         {/* Title explains — how the expanding title presents module descriptions */}
-        <CapsuleSetting label="Title explains as" value={explain} onSelect={v => pickExplain(v as "rsvp" | "text")}
+        <CapsuleSetting id="title-explain" label="Title explains as" value={explain} onSelect={v => pickExplain(v as "rsvp" | "text")}
           options={[{ value: "rsvp", label: "RSVP" }, { value: "text", label: "Full text" }]} />
 
         <div className="border-t border-border/40 my-1" />
@@ -532,10 +600,10 @@ function SettingsPanel({
         <ToggleRow label="Time" hint="Show the time capsule (top-left)" checked={clock.show} onToggle={() => patchClock({ show: !clock.show })} />
         {clock.show && (
           <div className="flex flex-col gap-1 py-2 px-1 rounded-lg opacity-70 hover:opacity-100 transition-opacity">
-            <CapsuleSetting label="Time style" value={clock.mode} onSelect={v => patchClock({ mode: v as ClockSettings["mode"] })}
+            <CapsuleSetting id="time-style" label="Time style" value={clock.mode} onSelect={v => patchClock({ mode: v as ClockSettings["mode"] })}
               options={[{ value: "digital", label: "Digital" }, { value: "bars", label: "Bars" }]} />
             {clock.mode === "digital" && (
-              <CapsuleSetting label="Progress" value={clock.progress} onSelect={v => patchClock({ progress: v as ClockSettings["progress"] })}
+              <CapsuleSetting id="time-progress" label="Progress" value={clock.progress} onSelect={v => patchClock({ progress: v as ClockSettings["progress"] })}
                 options={[{ value: "fill", label: "Fill" }, { value: "rim", label: "Rim ⚗" }]} />
             )}
             <div className="grid grid-cols-3 gap-1 bg-secondary/50 rounded-lg p-1 mx-1">
@@ -1084,15 +1152,18 @@ function NavCapsule({
     // targetIdx = the COMMITTED module (the authoritative selectedModuleIndex when settled); scrollPos
     // = the visual position; activeId = round(scrollPos) so the nav highlight and card share ONE truth.
     //   Stage 1 (idle):  the first notch COMMITS exactly one module instantly.
-    //   Stage 2 (within the momentum window): each further notch EXTENDS the committed target through a
-    //   saturating high-gain curve (diminishing for fast flicks). The first notch is both the committed
-    //   step AND impulse #1 — momentum continues from the already-advanced index, never restarts at 0.
+    //   Stage 2 (within the momentum window): a further notch may EXTEND the committed target, but only
+    //   GENTLY and tightly-capped — a light or normal scroll commits ~1 module (0 bonus), and only a
+    //   genuinely fast flick adds at most BONUS_MAX extra. The selector no longer flies far after release;
+    //   it settles quickly, close to the previous 1-notch-1-module feel. The first notch is both the
+    //   committed step AND impulse #1 — momentum continues from the already-advanced index, never at 0.
     // scrollPos races to the target (full speed from frame one, decelerates only on arrival, and can
-    // NEVER overshoot), so it always lands exactly on a module. Steepness is live-tunable (navSteepRef).
+    // NEVER overshoot), so it always lands exactly on a module — the card glide below is UNCHANGED; only
+    // how far the TARGET is set ahead per burst shrank. Steepness is live-tunable (navSteepRef).
     const WINDOW = 120;        // ms — a notch within this of the previous feeds momentum (Stage 2)
     const NOTCH = 100;         // px of accumulated high-res delta = one notch
     const MIN_PX = 26;         // a wheel event >= this is a decisive notch → registers immediately
-    const BONUS_MAX = 7;       // the most extra modules one fast notch can add (saturates)
+    const BONUS_MAX = 2;       // the most extra modules one FAST flick can add (was 7 — retuned for a controlled, non-slippery settle)
     const steepNow = () => Math.max(0.25, Math.min(2.2, navSteepRef.current || 1));
     const loop = (now: number) => {
       const dt = Math.min(0.03, (now - momLastT.current) / 1000); momLastT.current = now;
@@ -1131,7 +1202,9 @@ function NavCapsule({
         targetIdx.current = clampP(near + dir);                         // STAGE 1 — instant, exactly one
       } else {
         const rate = 1000 / Math.max(8, gap);                          // notches/sec
-        const bonus = Math.round(BONUS_MAX * (1 - Math.exp(-steepNow() * rate / 45)));   // saturating high-gain
+        // Gentle, tightly-capped: the /90 curve keeps bonus at 0 for light/normal scrolls (gap ≳ 45ms)
+        // and only reaches +1..+2 for genuinely fast flicks — so releasing never sends the selector flying.
+        const bonus = Math.round(BONUS_MAX * (1 - Math.exp(-steepNow() * rate / 90)));   // saturating, low-gain
         targetIdx.current = clampP(targetIdx.current + dir * (1 + bonus));   // STAGE 2 — extend the committed target
       }
       start();

@@ -68,3 +68,63 @@ export function onNavSteepChange(handler: (v: number) => void): () => void {
   window.addEventListener(NS_EVENT, fn);
   return () => window.removeEventListener(NS_EVENT, fn);
 }
+
+// ── Capsule auto-collapse (multi-option settings capsules) ─────────────────────
+// A multi-option capsule, once expanded, resets to its compact form after a short
+// timer — visualised as a rim fill creeping around the capsule. Applies to EVERY
+// multi-option capsule by default; the developer "capsule collapse selection" mode
+// lets you deselect specific capsules so it no longer applies to them. Membership
+// is stored as an EXCLUSION set, so the default (nothing excluded) = every capsule
+// auto-collapses, and a capsule added later collapses without any migration.
+export const CAPSULE_COLLAPSE_MS = 4200;   // time a multi-option capsule stays open before it resets
+
+// SELECTION MODE — while ON, clicking a multi-option capsule toggles whether the
+// auto-collapse applies to it (shown in a distinct selection colour) instead of
+// expanding it. A dev-only affordance; turned off with developer mode.
+const CCM_KEY = "petra-capsule-collapse-mode";
+const CCM_EVENT = "petra-capsule-collapse-mode-change";
+
+export function getCapsuleSelectMode(): boolean {
+  try { return localStorage.getItem(CCM_KEY) === "true"; } catch { return false; }
+}
+
+export function setCapsuleSelectMode(v: boolean): void {
+  try { localStorage.setItem(CCM_KEY, String(v)); } catch { /* ignore */ }
+  window.dispatchEvent(new CustomEvent(CCM_EVENT, { detail: v }));
+}
+
+export function onCapsuleSelectModeChange(handler: (v: boolean) => void): () => void {
+  const fn = (e: Event) => handler((e as CustomEvent<boolean>).detail);
+  window.addEventListener(CCM_EVENT, fn);
+  return () => window.removeEventListener(CCM_EVENT, fn);
+}
+
+// EXCLUSIONS — capsule ids that DO NOT auto-collapse (default: empty → all collapse).
+const CCX_KEY = "petra-capsule-collapse-excl";
+const CCX_EVENT = "petra-capsule-collapse-excl-change";
+
+function readExclusions(): Set<string> {
+  try {
+    const raw = localStorage.getItem(CCX_KEY);
+    if (!raw) return new Set();
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? new Set(arr as string[]) : new Set();
+  } catch { return new Set(); }
+}
+
+export function isCapsuleCollapseEnabled(id: string): boolean {
+  return !readExclusions().has(id);
+}
+
+export function toggleCapsuleCollapse(id: string): void {
+  const s = readExclusions();
+  if (s.has(id)) s.delete(id); else s.add(id);
+  try { localStorage.setItem(CCX_KEY, JSON.stringify([...s])); } catch { /* ignore */ }
+  window.dispatchEvent(new CustomEvent(CCX_EVENT, { detail: [...s] }));
+}
+
+export function onCapsuleCollapseChange(handler: () => void): () => void {
+  const fn = () => handler();
+  window.addEventListener(CCX_EVENT, fn);
+  return () => window.removeEventListener(CCX_EVENT, fn);
+}
