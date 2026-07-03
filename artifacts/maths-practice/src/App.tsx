@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
-import { motion, AnimatePresence, useAnimation, Reorder, LayoutGroup } from "framer-motion";
+import { motion, AnimatePresence, useAnimation, Reorder, LayoutGroup, useMotionValue, animate as animateMV } from "framer-motion";
 import { createPortal } from "react-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -934,6 +934,7 @@ function NavCapsule({
   cardExpanded, setCardExpanded,
   folders, onDropBin, onDropFolder, onRenameFolder, onRemoveFromFolder,
   devMode, introPlaying,
+  trackXCtl, SRef, momActiveRef,
 }: {
   activeId:           ModuleId;
   setActiveId:        (id: ModuleId) => void;
@@ -955,6 +956,9 @@ function NavCapsule({
   onRemoveFromFolder: (folderId: string, modId: ModuleId) => void;
   devMode:            boolean;
   introPlaying:       boolean;
+  trackXCtl:          React.MutableRefObject<{ set: (px: number) => void; springTo: (i: number) => void }>;
+  SRef:               React.MutableRefObject<number>;
+  momActiveRef:       React.MutableRefObject<boolean>;
 }) {
   const [hoveredId,      setHoveredId]      = useState<string | null>(null);
   const [hoveredRect,    setHoveredRect]    = useState<DOMRect | null>(null);
@@ -1044,15 +1048,25 @@ function NavCapsule({
     const stepTo = (idx: number) => { const id = mods[idx]; if (id && id !== activeIdRef.current) setActiveId(id); };
     const loop = (now: number) => {
       const dt = Math.min(0.04, (now - momLastT.current) / 1000); momLastT.current = now;
-      scrollPos.current = clampP(scrollPos.current + scrollVel.current * dt);
+      scrollPos.current = scrollPos.current + scrollVel.current * dt;
       scrollVel.current *= Math.pow(0.90, dt * 60);                     // friction → deceleration
-      if (scrollPos.current <= 0 || scrollPos.current >= mods.length - 1) scrollVel.current = 0;  // stop at the ends
-      stepTo(Math.round(scrollPos.current));                           // land activeId as we pass each module
-      if (Math.abs(scrollVel.current) < 0.8) {                         // slowed enough → snap to nearest
+      // soft end guardrails (rubber-band) — replaces the hard vel=0 at the ends
+      const min = 0, max = mods.length - 1;
+      if (scrollPos.current < min || scrollPos.current > max) {
+        const over = scrollPos.current < min ? scrollPos.current - min : scrollPos.current - max;
+        scrollVel.current *= 0.6;                                       // heavy damping past the edge
+        scrollPos.current -= over * 0.5;                               // pull back toward the edge
+      }
+      trackXCtl.current.set(-scrollPos.current * SRef.current);        // ← fractional coast, every frame
+      stepTo(Math.round(clampP(scrollPos.current)));                  // activeId highlight + heavy-defer only
+      if (Math.abs(scrollVel.current) < 0.8) {                        // slowed → snap to exact slot
         scrollVel.current = 0;
-        scrollPos.current = Math.round(scrollPos.current);
-        stepTo(scrollPos.current);
+        const t = clampP(Math.round(scrollPos.current));
+        scrollPos.current = t;
+        trackXCtl.current.springTo(t);                                 // tiny magnetic snap
+        stepTo(t);
         momRaf.current = 0;
+        momActiveRef.current = false;
         return;
       }
       momRaf.current = requestAnimationFrame(loop);
@@ -1066,10 +1080,17 @@ function NavCapsule({
       if (scrollVel.current !== 0 && dir !== Math.sign(scrollVel.current)) scrollVel.current = 0;   // reverse → cancel instantly
       scrollVel.current += dir * (2.5 + Math.min(4, Math.abs(d) / 40));  // impulse; rapid notches accumulate → flick
       scrollVel.current = Math.max(-55, Math.min(55, scrollVel.current)); // cap top speed
-      if (momRaf.current === 0) { momLastT.current = performance.now(); momRaf.current = requestAnimationFrame(loop); }
+      // one gentle notch from rest → a deliberate single hop, not a coast
+      if (momRaf.current === 0 && Math.abs(scrollVel.current) <= 3.0) {
+        const t = clampP(Math.round(scrollPos.current + dir));
+        scrollPos.current = t; scrollVel.current = 0;
+        trackXCtl.current.springTo(t); stepTo(t);
+        return;
+      }
+      if (momRaf.current === 0) { momActiveRef.current = true; momLastT.current = performance.now(); momRaf.current = requestAnimationFrame(loop); }
     };
     el.addEventListener("wheel", onWheel, { passive: false });
-    return () => { el.removeEventListener("wheel", onWheel); cancelAnimationFrame(momRaf.current); momRaf.current = 0; };
+    return () => { el.removeEventListener("wheel", onWheel); cancelAnimationFrame(momRaf.current); momRaf.current = 0; momActiveRef.current = false; };
   }, [navItems, setActiveId]);
 
   // Close manager on outside click
@@ -1878,6 +1899,35 @@ function AppInner() {
   // visually continuous across a large jump instead of teleporting/fading.
   const [fromIdx, setFromIdx] = useState(seqIdx);
 
+  // ── Track position as a MOTION VALUE — the smooth momentum coast ──
+  // A wheel flick drives trackX fractionally every frame (a continuous glide);
+  // clicks / single notches spring it to an integer slot. Decoupling the visual
+  // from the discrete activeId is what makes it read as one smooth coast rather
+  // than a spring chasing per-module steps.
+  const trackX = useMotionValue(0);                 // px; target = -pos * S
+  const SRef   = useRef(0);                          // live slot pitch, written by the render IIFE
+  const seqIdxRef = useRef(seqIdx);
+  useEffect(() => { seqIdxRef.current = seqIdx; }, [seqIdx]);
+  const momActiveRef = useRef(false);               // true while a flick rAF owns trackX
+  const trackXCtl = useRef<{ set: (px: number) => void; springTo: (i: number) => void }>({ set: () => {}, springTo: () => {} });
+  useEffect(() => {
+    trackXCtl.current = {
+      set: (px) => trackX.set(px),                                   // synchronous — the coast
+      springTo: (i) => { animateMV(trackX, -i * SRef.current, TRACK_SPRING); },
+    };
+  }, [trackX]);
+  // click / programmatic jump → spring the track to the new slot (a live flick owns it otherwise)
+  useEffect(() => {
+    if (momActiveRef.current) return;
+    trackXCtl.current.springTo(seqIdx);
+    const id = window.setTimeout(() => setFromIdx(seqIdx), 520);     // ~TRACK_SPRING; releases neighbour shells
+    return () => window.clearTimeout(id);
+  }, [seqIdx]);
+  // resize / expand → re-point x instantly (the old declarative animate did this for free)
+  useEffect(() => {
+    if (!momActiveRef.current) trackX.set(-seqIdxRef.current * SRef.current);
+  }, [stageW, cardExpanded, trackX]);
+
   // While the strip is actively SLIDING (esp. a long scroll sweeping through many
   // modules), heavy modules render as cheap shells instead of mounting — a scroll
   // that passes over the ~4.7k-node Stack grid or the Body's WebGL scene no longer
@@ -1948,6 +1998,7 @@ function AppInner() {
               // width capped so the slot pitch always leaves a >= CARD_GAP gap → no overlap at any width
               const cardW  = Math.min(stageW - pad * 2, (cardExpanded ? 80 : 64) * remPx, stageW - 2 * peekPx - 2 * CARD_GAP);
               const S      = stageW / 2 + cardW / 2 - peekPx;                      // slot pitch (centre→centre)
+              SRef.current = S;                                                    // live pitch for the momentum rAF
               const lo = Math.max(0, Math.min(fromIdx, seqIdx) - 1);
               const hi = Math.min(modSeq.length - 1, Math.max(fromIdx, seqIdx) + 1);
               const idxs: number[] = [];
@@ -1955,10 +2006,7 @@ function AppInner() {
               return (
                 <motion.div
                   className="absolute inset-0"
-                  style={{ willChange: "transform" }}
-                  animate={{ x: -seqIdx * S }}
-                  transition={TRACK_SPRING}
-                  onAnimationComplete={() => { if (fromIdx !== seqIdx) setFromIdx(seqIdx); }}
+                  style={{ x: trackX, willChange: "transform" }}
                 >
                   {idxs.map(i => {
                     const id = modSeq[i];
@@ -2084,6 +2132,9 @@ function AppInner() {
         onRemoveFromFolder={handleRemoveFromFolder}
         devMode={devCards}
         introPlaying={!devCards && activeId === "body" && zPhase === "intro"}
+        trackXCtl={trackXCtl}
+        SRef={SRef}
+        momActiveRef={momActiveRef}
       />
     </div>
     </HintContext.Provider>
