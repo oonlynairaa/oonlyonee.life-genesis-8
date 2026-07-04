@@ -28,7 +28,7 @@ export type CapsuleOption = {
 };
 
 export function CompactCapsule({
-  id, ariaLabel, options, value, onSelect, children, align = "start",
+  id, ariaLabel, options, value, onSelect, children, align = "start", bare = false,
 }: {
   id: string;
   ariaLabel: string;
@@ -37,7 +37,9 @@ export function CompactCapsule({
   onSelect: (v: string) => void;
   children: React.ReactNode;              // the OPEN (full) rendering, preserved as-is
   align?: "start" | "end";                // popover edge alignment
+  bare?: boolean;                         // omit the floating chrome (for nesting inside another capsule)
 }) {
+  const pillChrome = bare ? "bg-secondary/50 hover:bg-secondary/70" : `${CHROME} text-foreground`;
   const [compact, setCompact] = useState(() => isCapsuleCompact(id));
   const [selectMode, setSelectMode] = useState(getCapsuleSelectMode);
   useEffect(() => onCapsuleCompactChange(() => setCompact(isCapsuleCompact(id))), [id]);
@@ -73,8 +75,7 @@ export function CompactCapsule({
         className={`relative inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-medium transition-colors ${
           compact
             ? "bg-[hsl(160_100%_45%)]/15 ring-1 ring-[hsl(160_100%_45%)]/70 text-foreground"
-            : `${CHROME} ring-1 ring-white/10 text-muted-foreground`}`}
-        style={compact ? undefined : { borderColor: "rgba(255,255,255,0.07)" }}
+            : `${bare ? "bg-secondary/50" : CHROME} ring-1 ring-white/10 text-muted-foreground`}`}
       >
         {cur?.Icon && <cur.Icon className="w-3.5 h-3.5" />}
         <span>{ariaLabel}</span>
@@ -102,7 +103,7 @@ export function CompactCapsule({
         title={`${ariaLabel}: ${cur?.label ?? value}`}
         aria-label={ariaLabel}
         aria-expanded={open}
-        className={`relative inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-medium transition-colors ${CHROME} text-foreground`}
+        className={`relative inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-medium transition-colors ${pillChrome}`}
       >
         {/* rim-fill countdown while expanded */}
         {open && !hover && (

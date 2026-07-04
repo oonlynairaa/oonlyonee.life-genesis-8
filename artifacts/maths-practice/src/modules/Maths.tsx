@@ -7,6 +7,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Flame, Delete, CornerDownLeft, MoreVertical } from "lucide-react";
 import { CardSlot } from "@/components/CardSlots";
+import { CompactCapsule } from "@/components/CompactCapsule";
 import { requestOpenSettings } from "@/lib/settingsEvents";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -215,20 +216,26 @@ export function MathsPractice() {
       <CardSlot slot="top-right">
         {/* Operations capsule */}
         <div className="relative inline-flex items-center bg-background/85 backdrop-blur-2xl border border-white/[0.07] rounded-full p-1 shadow-[0_4px_24px_rgba(0,0,0,0.4)]">
-          {/* Operations */}
-          <div className="flex gap-0.5">
-            {OPERATIONS.map(op => (
-              <button
-                key={op}
-                data-op={op}
-                data-testid={`btn-operation-${op}`}
-                onClick={() => handleOperationChange(op)}
-                className={opBtnClass(operation === op)}
-              >
-                {OP_LABEL[op]}
-              </button>
-            ))}
-          </div>
+          {/* Operations — can compact to a single pill (Settings → dev collapse-selection) */}
+          <CompactCapsule
+            id="maths-operation" ariaLabel="Operation" bare
+            value={operation} onSelect={v => handleOperationChange(v as Operation)}
+            options={OPERATIONS.map(op => ({ value: op, label: OP_LABEL[op] }))}
+          >
+            <div className="flex gap-0.5">
+              {OPERATIONS.map(op => (
+                <button
+                  key={op}
+                  data-op={op}
+                  data-testid={`btn-operation-${op}`}
+                  onClick={() => handleOperationChange(op)}
+                  className={opBtnClass(operation === op)}
+                >
+                  {OP_LABEL[op]}
+                </button>
+              ))}
+            </div>
+          </CompactCapsule>
 
           {/* Difficulty — persistent chrome, in one language with the operations */}
           <div className="flex items-center gap-0.5 ml-1">
