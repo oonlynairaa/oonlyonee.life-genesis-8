@@ -22,7 +22,7 @@ import { TimeCapsule } from "@/components/TimeCapsule";
 import { CursorDot } from "@/components/CursorDot";
 import { getClockSettings, setClockSettings, type ClockSettings } from "@/lib/clockSettings";
 import { getExplainMode, setExplainMode, onExplainModeChange } from "@/lib/explainMode";
-import { getScrollFeel, setScrollFeel, SCROLL_FEELS, type ScrollFeel } from "@/lib/scrollFeel";
+import { getScrollFeel, setScrollFeel, onScrollFeelChange, SCROLL_FEELS, type ScrollFeel } from "@/lib/scrollFeel";
 import { RSVP } from "@/components/RSVP";
 
 // ─── Module Registry ──────────────────────────────────────────────────────────
@@ -1093,6 +1093,8 @@ function NavCapsule({
   const setActiveIdRef = useRef(setActiveId);          // live RAW setter (pass-through) — so the glide never re-subscribes
   const onLandRef     = useRef(onLand);                // live "landed" callback — logs only when the glide settles
   const navSteepRef   = useRef(navSteep);              // live Navigation Response Steepness (dev slider)
+  const scrollFeelRef = useRef(getScrollFeel());       // live scroll feel — "v1" (coin flick) | "v2" (continuous)
+  useEffect(() => onScrollFeelChange(v => { scrollFeelRef.current = v; }), []);
   // No hold delay: items are always draggable. A stationary press is a click;
   // movement transitions straight into a drag (framer's built-in drag threshold).
 
@@ -1189,8 +1191,54 @@ function NavCapsule({
     // single notch from rest is exactly one module no matter how soon it follows a previous gesture. Resets
     // the instant the glide settles, so a scroll from rest always begins a fresh, single-step gesture.
     let gestureSteps = 0;
+
+    // ── Version Two — continuous momentum interruption (velocity physics) ──────────────────────
+    // The selector is ONE continuous physical body: a live position (scrollPos) and velocity
+    // (scrollVel). A notch adds velocity in its direction; a notch OPPOSITE the active drive
+    // INSTANTLY freezes it (velocity → 0) at its exact position and it settles onto the nearest
+    // module; a further opposite notch resumes motion from that exact point in the new direction —
+    // never restarting from a module or target. No overshoot, no rollback, no discontinuity.
+    const V2_IMPULSE = 6.0;    // modules/s added to velocity per notch
+    const V2_VMAX = 34;        // velocity cap (modules/s)
+    const V2_FRICTION = 6.0;   // 1/s exponential friction while driving (a flick coasts ≈ vel/FRICTION modules)
+    const V2_SPRING = 90;      // critically-damped settle stiffness → target module (no overshoot)
+    const V2_SETTLE_VEL = 0.6; // driving velocity below this (with input paused) hands off to settling
+    let v2intent = 0;                    // active drive direction: -1 | 0 (settling/idle) | +1
+    let v2seek: number | null = null;    // a clicked target the settle spring seeks exactly (else nearest)
+    const v2Frame = (now: number, dt: number) => {
+      const maxI = modsRef.current.length - 1;
+      if (v2intent !== 0) {
+        // DRIVING — integrate velocity under exponential friction (a coasting flick)
+        scrollPos.current += scrollVel.current * dt;
+        scrollVel.current *= Math.exp(-V2_FRICTION * dt);
+        if (Math.abs(scrollVel.current) < V2_SETTLE_VEL && (now - lastWheelT.current) > 90) v2intent = 0;  // spent → settle
+      } else {
+        // SETTLING — critically-damped pull to the target module (nearest, or a clicked seek); lands exactly
+        const tgt = v2seek !== null ? clampP(v2seek) : clampP(Math.round(scrollPos.current));
+        const disp = tgt - scrollPos.current;
+        const acc = V2_SPRING * disp - 2 * Math.sqrt(V2_SPRING) * scrollVel.current;
+        scrollVel.current += acc * dt;
+        scrollPos.current += scrollVel.current * dt;
+        const crossed = disp !== 0 && Math.sign(tgt - scrollPos.current) !== Math.sign(disp);   // guard: never overshoot
+        if (crossed || (Math.abs(tgt - scrollPos.current) < 0.006 && Math.abs(scrollVel.current) < 0.03)) {
+          scrollPos.current = tgt; scrollVel.current = 0; v2seek = null;
+          trackXCtl.current.set(-tgt * SRef.current);
+          stepTo(tgt);
+          const landed = modsRef.current[tgt]; if (landed) onLandRef.current(landed);
+          momRaf.current = 0; momActiveRef.current = false;
+          return;
+        }
+      }
+      if (scrollPos.current < 0) { scrollPos.current = 0; if (scrollVel.current < 0) scrollVel.current = 0; }         // walls: kill velocity into an end
+      else if (scrollPos.current > maxI) { scrollPos.current = maxI; if (scrollVel.current > 0) scrollVel.current = 0; }
+      trackXCtl.current.set(-scrollPos.current * SRef.current);
+      stepTo(clampP(Math.round(scrollPos.current)));   // nav highlight + card share ONE truth every frame
+      momRaf.current = requestAnimationFrame(loop);
+    };
+
     const loop = (now: number) => {
       const dt = Math.min(0.03, (now - momLastT.current) / 1000); momLastT.current = now;
+      if (scrollFeelRef.current === "v2") { v2Frame(now, dt); return; }   // continuous-physics profile
       const tgt = targetIdx.current;
       const dist = tgt - scrollPos.current;
       const adist = Math.abs(dist);
@@ -1239,12 +1287,27 @@ function NavCapsule({
       }
       start();
     };
+    // v2 — one notch: DRIVE in dir, or (if dir is opposite the active drive) INSTANTLY freeze at the
+    // exact current position (velocity → 0) so it settles onto the nearest module. A subsequent opposite
+    // notch then DRIVEs from that frozen point in the new direction — one continuous interaction.
+    const v2Notch = (dir: number) => {
+      if (v2intent !== 0 && dir !== v2intent) {
+        scrollVel.current = 0;            // OPPOSITE-DIRECTION INTERRUPTION — freeze this frame, cancel momentum
+        v2intent = 0;
+      } else {
+        v2intent = dir; v2seek = null;    // DRIVE — accelerate in dir (from rest / same dir / resuming a reversal)
+        scrollVel.current += dir * V2_IMPULSE;
+        if (Math.abs(scrollVel.current) > V2_VMAX) scrollVel.current = dir * V2_VMAX;
+      }
+      start();
+    };
     // clicks glide through the SAME controller as the wheel → nav + card move together, one driver.
     const glideTo = (id: ModuleId) => {
       const i = modsRef.current.indexOf(id);
       if (i < 0) { setActiveIdRef.current(id); return; }
       if (momRaf.current === 0) { const c = modsRef.current.indexOf(activeIdRef.current); if (c >= 0) scrollPos.current = c; }
-      targetIdx.current = clampP(i);
+      if (scrollFeelRef.current === "v2") { v2seek = clampP(i); v2intent = 0; }   // v2 — settle-seek to the clicked module
+      else targetIdx.current = clampP(i);
       start();
     };
     navCtlRef.current = {
@@ -1262,7 +1325,8 @@ function NavCapsule({
       if (momRaf.current === 0) {                                       // idle → re-lock the float truth to the committed module
         const i = modsRef.current.indexOf(activeIdRef.current);
         if (i >= 0) { scrollPos.current = i; targetIdx.current = i; }
-        gestureSteps = 0;                                              // a scroll from rest begins a fresh gesture
+        gestureSteps = 0;                                              // v1: a scroll from rest begins a fresh gesture
+        scrollVel.current = 0; v2intent = 0; v2seek = null;           // v2: start from zero velocity, no stale seek
       }
       if (wheelAccum.current !== 0 && Math.sign(px) !== Math.sign(wheelAccum.current)) wheelAccum.current = 0;  // reverse → drop stale opposite remainder
       // ALWAYS accumulate first so sub-notch progress is never discarded. A decisive/isolated event
@@ -1276,10 +1340,10 @@ function NavCapsule({
       }
       if (count === 0) return;
       wheelAccum.current -= Math.sign(wheelAccum.current) * Math.min(count * NOTCH, Math.abs(wheelAccum.current));  // consume, KEEP the remainder
-      // Each notch is committed in order; commitStep decides momentum from how many modules the CURRENT
-      // gesture has already moved — first = exact +1, further notches project ahead — so a single notch
-      // from rest is always exactly one module, however soon it follows a previous gesture.
-      for (let k = 0; k < count; k++) commitStep(dir, gap);
+      // Route each notch to the active scroll feel. v1: commitStep (target + √-decel). v2: v2Notch
+      // (velocity impulse, or an instant opposite-direction freeze). Both share scrollPos as the truth.
+      const v2 = scrollFeelRef.current === "v2";
+      for (let k = 0; k < count; k++) { if (v2) v2Notch(dir); else commitStep(dir, gap); }
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => { el.removeEventListener("wheel", onWheel); cancelAnimationFrame(momRaf.current); momRaf.current = 0; momActiveRef.current = false; wheelAccum.current = 0; };
