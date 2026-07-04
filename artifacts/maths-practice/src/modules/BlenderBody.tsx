@@ -72,7 +72,7 @@ const ZOOM_RATE = 14;           // dolly smoothing (1/s)
 const AUTOLEVEL_K = 0.06;       // auto-level ease toward eye-level per frame
 const PITCH_MAX = 1.45;         // ~83° — clamp so the orbit never flips over the pole (no gimbal lock)
 const PITCH_MAX_FREE = 1.54;    // ~88° for the "Free" mode
-const FRONT_YAW = Math.PI;      // the écorché faces −Z at identity; the exhibit is baked +Z so yaw 0 = front
+const FRONT_YAW = Math.PI;      // CAMERA azimuth offset (not a model transform): écorché faces −Z at identity, so yaw 0 = camera at the front
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 const pitchLimit = (mode: CamMode) => (mode === "arcball" ? PITCH_MAX_FREE : PITCH_MAX);
@@ -154,6 +154,14 @@ export function BlenderBody() {
       mode: "bounded", idle: true, dragging: false, glide: null, labels: false,
     };
     three.current = st;
+    // Invariant probe for the non-negotiable rule "the model is NEVER manipulated". Call
+    // window.__bodyInvariant() in the console before/after any rotate/zoom/pan/select — the model
+    // matrix MUST be byte-identical (identity) every time; only the camera position changes.
+    (window as unknown as { __bodyInvariant?: () => unknown }).__bodyInvariant = () => ({
+      modelMatrix: st.model ? st.model.matrixWorld.elements.map(n => Math.round(n * 1e4) / 1e4) : null,
+      modelIsIdentity: st.model ? st.model.matrixWorld.elements.every((n, i) => Math.abs(n - (i % 5 === 0 ? 1 : 0)) < 1e-6) : null,
+      cameraPos: [camera.position.x, camera.position.y, camera.position.z].map(n => Math.round(n * 1e3) / 1e3),
+    });
 
     const resize = () => {
       const w = mount.clientWidth || 1, h = mount.clientHeight || 1;
@@ -163,13 +171,17 @@ export function BlenderBody() {
     resize();
     const ro = new ResizeObserver(resize); ro.observe(mount);
 
-    // camera orbits the pivot on a sphere: unlimited yaw, clamped pitch (never flips)
+    // camera orbits the pivot on a sphere: unlimited yaw, clamped pitch (never flips).
+    // The MODEL is never transformed — it sits at identity in world space. The default
+    // "front" view is achieved by OFFSETTING THE CAMERA azimuth by FRONT_YAW (so yaw 0 =
+    // looking at the écorché's front), not by rotating the model.
     const compose = () => {
       const cosP = Math.cos(st.pitch), sinP = Math.sin(st.pitch), p = st.pivot;
+      const az = st.yaw + FRONT_YAW;                       // camera azimuth (model stays identity)
       camera.position.set(
-        p.x + st.radius * cosP * Math.sin(st.yaw),
+        p.x + st.radius * cosP * Math.sin(az),
         p.y + st.radius * sinP,
-        p.z + st.radius * cosP * Math.cos(st.yaw),
+        p.z + st.radius * cosP * Math.cos(az),
       );
       camera.up.set(0, 1, 0);
       camera.lookAt(p.x, p.y, p.z);
@@ -317,9 +329,11 @@ export function BlenderBody() {
       raw.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.material = wire; });
       const box = new THREE.Box3().setFromObject(raw);
       const cc = box.getCenter(new THREE.Vector3());
-      raw.position.set(-cc.x, -cc.y, -cc.z);              // centre the geometry on the exhibit's origin
+      raw.position.set(-cc.x, -cc.y, -cc.z);              // centre the geometry on the origin — set ONCE at load, never again
       const exhibit = new THREE.Group();
-      exhibit.rotation.y = FRONT_YAW;                     // ONE-time museum orientation (front → +Z); never touched again
+      // The exhibit stays at IDENTITY (no rotation, no translation) for the whole lifetime of the app —
+      // the model is a sculpture bolted to the floor. The front-facing default view is the CAMERA's job
+      // (compose() offsets the azimuth by FRONT_YAW). Nothing here or anywhere else ever transforms it.
       exhibit.add(raw);
       st.scene.add(exhibit);
       st.model = exhibit;
