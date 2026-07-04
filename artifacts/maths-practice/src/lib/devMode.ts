@@ -69,18 +69,20 @@ export function onNavSteepChange(handler: (v: number) => void): () => void {
   return () => window.removeEventListener(NS_EVENT, fn);
 }
 
-// ── Capsule auto-collapse (multi-option settings capsules) ─────────────────────
-// A multi-option capsule, once expanded, resets to its compact form after a short
-// timer — visualised as a rim fill creeping around the capsule. Applies to EVERY
-// multi-option capsule by default; the developer "capsule collapse selection" mode
-// lets you deselect specific capsules so it no longer applies to them. Membership
-// is stored as an EXCLUSION set, so the default (nothing excluded) = every capsule
-// auto-collapses, and a capsule added later collapses without any migration.
-export const CAPSULE_COLLAPSE_MS = 4200;   // time a multi-option capsule stays open before it resets
+// ── Compact capsules (app-wide) ───────────────────────────────────────────────
+// Any multi-option capsule (a settings capsule, the World sub-nav, the Maths
+// operation/difficulty pills, the Body selectors, …) can render two ways:
+//   OPEN    — its full option row/list, every choice visible (the default).
+//   COMPACT — a single pill showing the SELECTED option + a subtle dot hinting more
+//             are available; it expands on click to reveal all options and collapses
+//             back after a selection or a short timer (a rim fill shows the countdown).
+// DEFAULT is OPEN. The developer "capsule collapse selection" mode lets the owner tap
+// any registered capsule to make it COMPACT (shown green). Membership is an INCLUSION
+// set (default empty → everything open), stored in localStorage and applied app-wide.
+export const CAPSULE_COLLAPSE_MS = 4200;   // a compact capsule, once expanded, resets after this
 
-// SELECTION MODE — while ON, clicking a multi-option capsule toggles whether the
-// auto-collapse applies to it (shown in a distinct selection colour) instead of
-// expanding it. A dev-only affordance; turned off with developer mode.
+// SELECTION MODE — while ON, clicking a registered capsule toggles whether it is COMPACT
+// (instead of its normal action). A dev-only affordance; turned off with developer mode.
 const CCM_KEY = "petra-capsule-collapse-mode";
 const CCM_EVENT = "petra-capsule-collapse-mode-change";
 
@@ -99,32 +101,32 @@ export function onCapsuleSelectModeChange(handler: (v: boolean) => void): () => 
   return () => window.removeEventListener(CCM_EVENT, fn);
 }
 
-// EXCLUSIONS — capsule ids that DO NOT auto-collapse (default: empty → all collapse).
-const CCX_KEY = "petra-capsule-collapse-excl";
-const CCX_EVENT = "petra-capsule-collapse-excl-change";
+// COMPACT SET — capsule ids that render COMPACT (default: empty → every capsule open).
+const CC_KEY = "petra-capsule-compact";
+const CC_EVENT = "petra-capsule-compact-change";
 
-function readExclusions(): Set<string> {
+function readCompact(): Set<string> {
   try {
-    const raw = localStorage.getItem(CCX_KEY);
+    const raw = localStorage.getItem(CC_KEY);
     if (!raw) return new Set();
     const arr = JSON.parse(raw);
     return Array.isArray(arr) ? new Set(arr as string[]) : new Set();
   } catch { return new Set(); }
 }
 
-export function isCapsuleCollapseEnabled(id: string): boolean {
-  return !readExclusions().has(id);
+export function isCapsuleCompact(id: string): boolean {
+  return readCompact().has(id);
 }
 
-export function toggleCapsuleCollapse(id: string): void {
-  const s = readExclusions();
+export function toggleCapsuleCompact(id: string): void {
+  const s = readCompact();
   if (s.has(id)) s.delete(id); else s.add(id);
-  try { localStorage.setItem(CCX_KEY, JSON.stringify([...s])); } catch { /* ignore */ }
-  window.dispatchEvent(new CustomEvent(CCX_EVENT, { detail: [...s] }));
+  try { localStorage.setItem(CC_KEY, JSON.stringify([...s])); } catch { /* ignore */ }
+  window.dispatchEvent(new CustomEvent(CC_EVENT, { detail: [...s] }));
 }
 
-export function onCapsuleCollapseChange(handler: () => void): () => void {
+export function onCapsuleCompactChange(handler: () => void): () => void {
   const fn = () => handler();
-  window.addEventListener(CCX_EVENT, fn);
-  return () => window.removeEventListener(CCX_EVENT, fn);
+  window.addEventListener(CC_EVENT, fn);
+  return () => window.removeEventListener(CC_EVENT, fn);
 }

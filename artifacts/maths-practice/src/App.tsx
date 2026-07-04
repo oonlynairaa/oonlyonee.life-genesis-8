@@ -15,8 +15,9 @@ import { RSVPProvider, useRSVP } from "@/contexts/RSVPContext";
 import { HintContext } from "@/contexts/HintContext";
 import { logActivity } from "@/lib/activityLog";
 import { onRequestOpenSettings } from "@/lib/settingsEvents";
-import { getDevMode, setDevMode, onDevModeChange, getNormalVisuals, setNormalVisuals, onNormalVisualsChange, getNavSteep, setNavSteep, onNavSteepChange, NAV_STEEP_MIN, NAV_STEEP_MAX, CAPSULE_COLLAPSE_MS, getCapsuleSelectMode, setCapsuleSelectMode, onCapsuleSelectModeChange, isCapsuleCollapseEnabled, toggleCapsuleCollapse, onCapsuleCollapseChange } from "@/lib/devMode";
+import { getDevMode, setDevMode, onDevModeChange, getNormalVisuals, setNormalVisuals, onNormalVisualsChange, getNavSteep, setNavSteep, onNavSteepChange, NAV_STEEP_MIN, NAV_STEEP_MAX, CAPSULE_COLLAPSE_MS, getCapsuleSelectMode, setCapsuleSelectMode, onCapsuleSelectModeChange, isCapsuleCompact, toggleCapsuleCompact, onCapsuleCompactChange } from "@/lib/devMode";
 import { DevMarkup } from "@/components/DevMarkup";
+import { ProjectNotes } from "@/components/ProjectNotes";
 import { TimeCapsule } from "@/components/TimeCapsule";
 import { CursorDot } from "@/components/CursorDot";
 import { getClockSettings, setClockSettings, type ClockSettings } from "@/lib/clockSettings";
@@ -160,10 +161,10 @@ function SegOpt({ value, current, onSet, label }: {
 // A collapsible SETTING capsule — every multi-option setting uses this (dev + normal),
 // for a consistent language. Collapsed: name + current value. Click → expands vertically
 // to reveal the options as nested capsules; selecting one updates + collapses.
-//   AUTO-COLLAPSE: once expanded, a multi-option capsule resets to its compact form
-//   after CAPSULE_COLLAPSE_MS — a rim fill creeps around it as the timer runs; hovering
-//   the capsule pauses it (so you are never rushed while choosing). Which capsules this
-//   applies to is configurable in the developer "capsule collapse selection" mode.
+//   COMPACT (opt-in): by default a capsule just stays open when expanded. Marking it
+//   compact (developer "capsule collapse selection" mode) makes it AUTO-COLLAPSE after
+//   CAPSULE_COLLAPSE_MS — a rim fill creeps around it as the timer runs, hovering pauses
+//   it — and shows a subtle dot instead of the chevron. Default is OPEN (no timer).
 function CapsuleSetting({ id, label, hint, options, value, onSelect, disabled }: {
   id?: string;
   label: string;
@@ -178,13 +179,14 @@ function CapsuleSetting({ id, label, hint, options, value, onSelect, disabled }:
   const current = options.find(o => o.value === value);
   const multi = options.length > 1;
 
-  // Developer "capsule collapse selection" mode + this capsule's membership (live).
+  // Developer "capsule collapse selection" mode + whether THIS capsule is compact (live).
+  // Default is OPEN (not compact) → no auto-collapse; being marked compact makes it auto-tidy.
   const [selectMode, setSelectMode] = useState(getCapsuleSelectMode);
-  const [collapseOn, setCollapseOn] = useState(() => (id ? isCapsuleCollapseEnabled(id) : true));
+  const [compact, setCompact] = useState(() => (id ? isCapsuleCompact(id) : false));
   useEffect(() => onCapsuleSelectModeChange(setSelectMode), []);
-  useEffect(() => onCapsuleCollapseChange(() => setCollapseOn(id ? isCapsuleCollapseEnabled(id) : true)), [id]);
+  useEffect(() => onCapsuleCompactChange(() => setCompact(id ? isCapsuleCompact(id) : false)), [id]);
   const selecting = selectMode && multi && !!id;                 // this capsule is a selection TARGET right now
-  const timerable = multi && collapseOn && !selecting;           // eligible to auto-collapse
+  const timerable = multi && compact && !selecting;              // compact → auto-collapses after a timer
 
   // Auto-collapse timer — runs while expanded and un-hovered; the rim fill (below) is
   // keyed off `rimCycle` so it restarts from empty each time the countdown (re)starts.
@@ -200,7 +202,7 @@ function CapsuleSetting({ id, label, hint, options, value, onSelect, disabled }:
   }, [open, timerable, hover]);
 
   const headClick = () => {
-    if (selecting) { toggleCapsuleCollapse(id!); return; }        // toggle membership, do NOT expand
+    if (selecting) { toggleCapsuleCompact(id!); return; }         // toggle compact membership, do NOT expand
     setOpen(o => !o);
   };
 
@@ -208,10 +210,10 @@ function CapsuleSetting({ id, label, hint, options, value, onSelect, disabled }:
     <div className={`px-1 py-1 ${disabled ? "opacity-40 pointer-events-none" : ""}`}
       onPointerEnter={() => setHover(true)} onPointerLeave={() => setHover(false)}>
       <button type="button" onClick={headClick}
-        aria-pressed={selecting ? collapseOn : undefined}
+        aria-pressed={selecting ? compact : undefined}
         className={`relative w-full flex items-center justify-between gap-3 py-2 px-3 rounded-xl transition-colors ${
           selecting
-            ? (collapseOn
+            ? (compact
                 ? "bg-[hsl(160_100%_45%)]/12 ring-1 ring-[hsl(160_100%_45%)]/70"
                 : "bg-secondary/40 ring-1 ring-white/10")
             : "bg-secondary/40 hover:bg-secondary/60"}`}>
@@ -227,10 +229,12 @@ function CapsuleSetting({ id, label, hint, options, value, onSelect, disabled }:
         )}
         <span className="relative text-xs font-semibold font-mono text-muted-foreground">{label}</span>
         <span className="relative flex items-center gap-1.5 text-[11px] font-mono text-foreground/90 whitespace-nowrap">
-          {selecting ? (collapseOn ? "auto-collapse" : "stays open") : (current?.label ?? value)}
+          {selecting ? (compact ? "compact" : "open") : (current?.label ?? value)}
           {selecting
-            ? <span className={`inline-block w-2 h-2 rounded-full ${collapseOn ? "bg-[hsl(160_100%_45%)]" : "bg-muted-foreground/40"}`} />
-            : <span className={`inline-block text-[9px] text-muted-foreground/60 transition-transform duration-200 ${open ? "rotate-180" : ""}`}>▾</span>}
+            ? <span className={`inline-block w-2 h-2 rounded-full ${compact ? "bg-[hsl(160_100%_45%)]" : "bg-muted-foreground/40"}`} />
+            : compact
+              ? <span className="inline-block w-1 h-1 rounded-full bg-primary/70" title="more options available" />
+              : <span className={`inline-block text-[9px] text-muted-foreground/60 transition-transform duration-200 ${open ? "rotate-180" : ""}`}>▾</span>}
         </span>
       </button>
       <AnimatePresence initial={false}>
@@ -594,7 +598,7 @@ function SettingsPanel({
               checked={capsuleSelect} onToggle={toggleCapsuleSelect} />
             {capsuleSelect && (
               <span className="block px-3 -mt-1 pb-1 text-[10px] text-muted-foreground/50">
-                <span className="text-[hsl(160_100%_45%)] font-semibold">Green</span> capsules reset after a timer — tap one to exclude it.
+                Tap any multi-option capsule anywhere in the app to make it <span className="text-[hsl(160_100%_45%)] font-semibold">compact</span> (green). Untapped capsules stay open.
               </span>
             )}
           </>
@@ -2330,6 +2334,7 @@ function AppInner() {
 
       {/* dev-mode markup layer — floating capsule beside the nav: pen + rubber */}
       {devMode && <DevMarkup />}
+      {devMode && <ProjectNotes />}
 
       <NavCapsule
         activeId={activeId}

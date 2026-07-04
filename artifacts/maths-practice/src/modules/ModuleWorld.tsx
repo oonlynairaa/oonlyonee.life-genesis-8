@@ -8,6 +8,7 @@
 import { useState } from "react";
 import { Globe, Compass, ScrollText, Landmark, Mic, Clock } from "lucide-react";
 import { WorldGlobe } from "@/modules/WorldGlobe";
+import { CompactCapsule } from "@/components/CompactCapsule";
 import { ModuleGeo } from "@/modules/ModuleGeo";
 import { ModuleNews } from "@/modules/ModuleNews";
 import { ModulePolitics } from "@/modules/ModulePolitics";
@@ -44,19 +45,26 @@ export function ModuleWorld() {
         </div>
       )}
 
-      {/* subcategory tabs — one floating capsule; only ONE view mounts at a time */}
+      {/* subcategory tabs — one floating capsule; only ONE view mounts at a time.
+          Wrapped so it can compact to a single pill (Settings → dev collapse-selection). */}
       <CardSlot slot="top-right">
-        <div className={`flex items-center gap-0.5 rounded-full p-1 ${CAPSULE}`}>
-          {TABS.map(t => (
-            <button key={t.id} onClick={() => setTab(t.id)}
-              title={t.label}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-medium transition-all duration-150 ${
-                tab === t.id ? "bg-primary text-primary-foreground shadow-sm shadow-primary/30" : "text-muted-foreground/55 hover:text-foreground"}`}>
-              <t.Icon className="w-3.5 h-3.5 flex-shrink-0" />
-              <span className="hidden md:inline">{t.label}</span>
-            </button>
-          ))}
-        </div>
+        <CompactCapsule
+          id="world-view" ariaLabel="World view" align="end"
+          value={tab} onSelect={v => setTab(v as WorldTab)}
+          options={TABS.map(t => ({ value: t.id, label: t.label, Icon: t.Icon }))}
+        >
+          <div className={`flex items-center gap-0.5 rounded-full p-1 ${CAPSULE}`}>
+            {TABS.map(t => (
+              <button key={t.id} onClick={() => setTab(t.id)}
+                title={t.label}
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-medium transition-all duration-150 ${
+                  tab === t.id ? "bg-primary text-primary-foreground shadow-sm shadow-primary/30" : "text-muted-foreground/55 hover:text-foreground"}`}>
+                <t.Icon className="w-3.5 h-3.5 flex-shrink-0" />
+                <span className="hidden md:inline">{t.label}</span>
+              </button>
+            ))}
+          </div>
+        </CompactCapsule>
       </CardSlot>
     </div>
   );
